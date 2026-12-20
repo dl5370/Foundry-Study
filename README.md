@@ -42,7 +42,7 @@ start docs/MultiSigWallet_Simulator.html
 ## 目录结构
 
 ```
-foundry-web3-study/
+Foundry-Study/
 ├── src/                           # 智能合约源代码
 ├── test/                          # 测试文件
 │   └── MultiSigWallet.Verification.t.sol  # 多签钱包验证测试（单元 + fuzz + 不变量）
@@ -75,7 +75,7 @@ foundry-web3-study/
 
 1. 在本仓库首页点击 `Code` 按钮
 2. 点击 `Codespaces` 选项卡
-3. 点击 `Create codespace on feature/realCallSol`
+3. 点击 `Create codespace on feature/transaction`
 4. 等待环境初始化（约 2 分钟）
 5. 在终端中运行：
 
@@ -145,7 +145,8 @@ foundryup
 #### 2. 安装依赖
 
 ```bash
-forge install
+# 依赖已作为 git submodule 放在 lib/ 目录中
+git submodule update --init --recursive
 ```
 
 #### 3. 编译合约
@@ -185,6 +186,8 @@ forge script script/DeployMultiSig.s.sol --rpc-url localhost --broadcast
 ```
 
 #### 6. 部署到测试网
+
+> ⚠️ **安全警告（审核发现 H-1）**：`./deploy.sh sepolia` 当前会调用 `script/DeployMultiSig.s.sol`，该脚本把 3 个 owner 硬编码为 Anvil 的公开测试账户（私钥全网公开）。部署到 Sepolia 或任何真实网络后，任何人都能用公开私钥确认交易并转走钱包资产。**在部署脚本改为从环境变量读取 owner 地址之前，请勿在真实网络上使用该部署流程**，仅限本地 31337 链演示。详见 [审核发现与漏洞清单](#审核发现与漏洞清单按严重程度)。
 
 首先配置环境变量：
 
@@ -261,6 +264,8 @@ make deploy-sepolia
   - 检查代码格式
   - 验证部署脚本
 
+> ⚠️ **已知问题**：`forge fmt --check` 目前对 5 个历史文件（`src/MultiSigWallet.sol`、两个测试文件、两个部署脚本）报格式差异，因此"检查代码格式"步骤目前会失败。执行一次 `forge fmt` 即可修复（只影响格式，不改变逻辑）。
+
 你可以在 **Actions** 标签页查看执行结果。
 
 ## 项目文件说明
@@ -312,10 +317,11 @@ make deploy-sepolia
 - ✅ `VerifyFullFlow`：只读脚本，从 RPC 读取链上状态并逐项断言最终结果
 
 ### script/Deploy.s.sol
-部署脚本示例：
-- ✅ 支持本地 Anvil 部署
-- ✅ 支持公共测试网部署
-- ✅ 支持主网部署（需谨慎）
+部署示例脚本，**只部署示例合约 `Counter`，与多签钱包无关**：
+- ✅ 从环境变量 `PRIVATE_KEY` 读取部署私钥
+- ✅ 不包含任何网络分支逻辑，搭配 `--rpc-url` 可用于本地 Anvil / 测试网 / 主网（需自行指定 RPC）
+
+> 多签钱包的部署脚本是 `script/DeployMultiSig.s.sol`；在真实网络部署前请先阅读上文 [审核发现与漏洞清单](#审核发现与漏洞清单按严重程度) 中的 H-1。
 
 ## 多签钱包流程图
 
