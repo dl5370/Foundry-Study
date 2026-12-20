@@ -12,3 +12,13 @@ node_modules/
 *~
 .vscode/
 .history/
+
+# Local runtime artifacts
+.anvil.pid
+.webserver.pid
+.webserver.port
+
+# Local deployment artifacts
+broadcast/DeployMultiSig.s.sol/31337/run-*.json
+deployments/local/latest.json
+deployments/local/history/
