@@ -4,9 +4,51 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>多签钱包 Web3 dApp - MultiSigWallet</title>
-    <!-- ethers.js 库 - 主 CDN + 备用 CDN -->
+    <!-- ethers.js 库 - 多个 CDN 备选 -->
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+    <script src="https://unpkg.com/ethers@5.7.2/dist/ethers.umd.min.js"></script>
     <script src="https://cdn.ethers.io/lib/ethers-5.7.2.umd.min.js"></script>
     <script>
+        // Ethers 加载状态
+        let ethersLoaded = false;
+
+        // 确保 ethers 已加载
+        function waitForEthers(maxAttempts = 100) {
+            return new Promise((resolve) => {
+                let attempts = 0;
+                const checkEthers = setInterval(() => {
+                    if (typeof ethers !== 'undefined' && ethers.utils) {
+                        clearInterval(checkEthers);
+                        ethersLoaded = true;
+                        console.log('✅ ethers.js 加载成功');
+                        resolve(true);
+                    } else if (attempts++ > maxAttempts) {
+                        clearInterval(checkEthers);
+                        ethersLoaded = false;
+                        console.error('❌ ethers.js 加载失败！请检查网络连接。');
+                        // 显示加载失败的错误信息
+                        if (document.body) {
+                            const errorDiv = document.createElement('div');
+                            errorDiv.style.cssText = `
+                                position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+                                background: #ff6b6b; color: white; padding: 20px; border-radius: 8px;
+                                z-index: 10000; max-width: 500px; box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+                            `;
+                            errorDiv.innerHTML = `
+                                <strong>❌ ethers.js 加载失败</strong><br/>
+                                <small>请检查网络连接，或尝试以下解决方案：</small><br/>
+                                <small>1. 刷新页面 (Cmd+R)</small><br/>
+                                <small>2. 清除浏览器缓存</small><br/>
+                                <small>3. 检查网络连接</small>
+                            `;
+                            document.body.insertBefore(errorDiv, document.body.firstChild);
+                        }
+                        resolve(false);
+                    }
+                }, 100);
+            });
+        }
+
         // Global deployment configuration
         let deploymentConfig = {
             multiSigAddress: '0x5FbDB2315678afecb367f032d93F642f64180aa3', // default fallback
@@ -16,41 +58,75 @@
         // Load deployment configuration from .env.deployed
         async function loadDeploymentConfig() {
             try {
+                // 确保 ethers 已加载
+                if (typeof ethers === 'undefined') {
+                    console.log('⏳ 等待 ethers.js 加载...');
+                    await waitForEthers();
+                }
+
+                console.log('📝 正在加载 .env.deployed...');
                 const response = await fetch('../.env.deployed');
-                if (!response.ok) throw new Error('Failed to load .env.deployed');
+
+                if (!response.ok) {
+                    console.warn(`⚠️ .env.deployed 响应状态: ${response.status}`);
+                    throw new Error('Failed to load .env.deployed');
+                }
 
                 const envContent = await response.text();
                 const lines = envContent.split('\n');
 
+                let foundMultiSig = false;
+                let foundToken = false;
+
                 for (const line of lines) {
                     if (line.startsWith('MULTISIG_ADDRESS=')) {
-                        deploymentConfig.multiSigAddress = line.split('=')[1].trim();
-                        console.log('✅ Loaded MULTISIG_ADDRESS from .env.deployed');
+                        const addr = line.split('=')[1].trim();
+                        // 规范化地址，确保格式一致
+                        if (ethers.utils.isAddress(addr)) {
+                            deploymentConfig.multiSigAddress = ethers.utils.getAddress(addr);
+                            console.log('✅ 从 .env.deployed 加载 MULTISIG_ADDRESS:', deploymentConfig.multiSigAddress);
+                            foundMultiSig = true;
+                        } else {
+                            console.error('❌ 无效的 MULTISIG_ADDRESS:', addr);
+                        }
                     }
                     if (line.startsWith('TOKEN_ADDRESS=')) {
-                        deploymentConfig.tokenAddress = line.split('=')[1].trim();
-                        console.log('✅ Loaded TOKEN_ADDRESS from .env.deployed');
+                        const addr = line.split('=')[1].trim();
+                        // 规范化地址，确保格式一致
+                        if (ethers.utils.isAddress(addr)) {
+                            deploymentConfig.tokenAddress = ethers.utils.getAddress(addr);
+                            console.log('✅ 从 .env.deployed 加载 TOKEN_ADDRESS:', deploymentConfig.tokenAddress);
+                            foundToken = true;
+                        } else {
+                            console.error('❌ 无效的 TOKEN_ADDRESS:', addr);
+                        }
                     }
                 }
-                console.log('📋 Deployment config:', deploymentConfig);
+
+                if (!foundMultiSig || !foundToken) {
+                    console.warn('⚠️ .env.deployed 中缺少某些地址:');
+                    console.warn('  - MULTISIG_ADDRESS:', foundMultiSig ? '已找到' : '未找到');
+                    console.warn('  - TOKEN_ADDRESS:', foundToken ? '已找到' : '未找到');
+                }
+
+                console.log('📋 最终部署配置:', deploymentConfig);
             } catch (error) {
-                console.warn('⚠️ Could not load .env.deployed, using defaults:', error.message);
+                console.warn('⚠️ 无法加载 .env.deployed，使用默认值:', error.message);
+                console.log('📋 使用默认部署配置:', deploymentConfig);
             }
         }
 
-        // Load config immediately
-        loadDeploymentConfig();
+        // 确保在 ethers 加载后再加载配置
+        async function initializeApp() {
+            await waitForEthers();
+            await loadDeploymentConfig();
+        }
 
-        // 如果主 CDN 加载失败，使用备用 CDN
-        if (typeof ethers === 'undefined') {
-            console.warn('主 CDN 加载失败，尝试备用 CDN...');
-            var script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js';
-            script.onerror = function() {
-                console.error('所有 CDN 均加载失败，功能将受限');
-                document.body.innerHTML = '<div style="text-align: center; margin-top: 50px; font-size: 18px; color: red;"><p>⚠️ 库加载失败</p><p>无法加载 ethers.js 库，请检查网络连接</p></div>';
-            };
-            document.head.appendChild(script);
+        // 在页面加载完后初始化
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializeApp);
+        } else {
+            initializeApp();
         }
     </script>
     <style>
@@ -506,9 +582,42 @@
             font-size: 1em;
         }
 
-        .input-group input:focus {
+        .input-group input:focus,
+        .input-group select:focus {
             outline: none;
             border-color: #667eea;
+        }
+
+        .input-group select {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #e0e0e0;
+            border-radius: 6px;
+            font-size: 1em;
+            background-color: white;
+            cursor: pointer;
+        }
+
+        .input-group select:hover {
+            border-color: #667eea;
+        }
+
+        .input-group select:disabled {
+            background-color: #f5f5f5;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        .custom-input-wrapper {
+            display: none;
+        }
+
+        .custom-input-wrapper.show {
+            display: block;
+        }
+
+        .select-hidden {
+            display: none;
         }
 
         @media (max-width: 1024px) {
@@ -533,6 +642,284 @@
 
         @keyframes spin {
             to { transform: rotate(360deg); }
+        }
+
+        /* Modal Styles */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+            to {
+                opacity: 1;
+            }
+        }
+
+        .modal.show {
+            display: flex !important;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background-color: white;
+            padding: 0;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 500px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+            animation: slideUp 0.3s ease-out;
+        }
+
+        @keyframes slideUp {
+            from {
+                transform: translateY(50px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px;
+            border-bottom: 2px solid #e0e0e0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 12px 12px 0 0;
+        }
+
+        .modal-header h2 {
+            margin: 0;
+            font-size: 1.3em;
+            color: white;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 28px;
+            cursor: pointer;
+            color: white;
+            padding: 0;
+            width: 30px;
+            height: 30px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.2s;
+        }
+
+        .modal-close:hover {
+            opacity: 0.8;
+        }
+
+        .modal-body {
+            padding: 25px;
+        }
+
+        .modal-footer {
+            display: flex;
+            gap: 10px;
+            padding: 20px;
+            border-top: 1px solid #e0e0e0;
+            background: #f9f9f9;
+            border-radius: 0 0 12px 12px;
+        }
+
+        .modal-footer button {
+            flex: 1;
+            margin: 0;
+            padding: 12px;
+        }
+
+        .confirmation-detail-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            padding: 15px;
+            margin: 10px 0;
+            background: #f5f5f5;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+
+        .confirmation-label {
+            font-weight: 600;
+            color: #333;
+            flex-shrink: 0;
+            margin-right: 15px;
+        }
+
+        .confirmation-value {
+            color: #667eea;
+            word-break: break-all;
+            text-align: right;
+            font-family: monospace;
+            font-size: 0.9em;
+        }
+
+        .result-success-icon {
+            text-align: center;
+            font-size: 48px;
+            color: #10b981;
+            margin-bottom: 20px;
+            animation: scaleIn 0.5s ease-out;
+        }
+
+        @keyframes scaleIn {
+            from {
+                transform: scale(0);
+                opacity: 0;
+            }
+            to {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .modal-content {
+                width: 95%;
+                max-height: 85vh;
+            }
+
+            .modal-header h2 {
+                font-size: 1.1em;
+            }
+
+            .confirmation-detail-item {
+                flex-direction: column;
+            }
+
+            .confirmation-value {
+                text-align: left;
+                margin-top: 8px;
+            }
+        }
+
+        /* Transaction List Styles */
+        .transaction-row {
+            display: grid;
+            grid-template-columns: 80px 1fr 120px 120px 100px;
+            gap: 10px;
+            padding: 15px;
+            margin: 10px 0;
+            background: #f9f9f9;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+            align-items: center;
+        }
+
+        .transaction-row.executed {
+            background: #d1fae5;
+            border-left-color: #10b981;
+        }
+
+        .transaction-row.ready {
+            background: #fef3c7;
+            border-left-color: #f59e0b;
+        }
+
+        .tx-id {
+            font-weight: bold;
+            font-size: 1.2em;
+            color: #667eea;
+        }
+
+        .tx-info {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .tx-address {
+            font-size: 0.85em;
+            color: #666;
+            font-family: monospace;
+        }
+
+        .tx-amount {
+            font-weight: bold;
+            color: #333;
+        }
+
+        .tx-status-badge {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        .tx-status-pending {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .tx-status-ready {
+            background: #fef3c7;
+            color: #78350f;
+        }
+
+        .tx-status-executed {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        .tx-confirmations {
+            text-align: center;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .progress-bar {
+            width: 100%;
+            background: #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            height: 24px;
+        }
+
+        .progress-fill {
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 0.9em;
+            transition: width 0.3s ease;
+        }
+
+        @media (max-width: 1024px) {
+            .transaction-row {
+                grid-template-columns: 1fr;
+                gap: 8px;
+            }
+
+            .tx-id {
+                margin-bottom: 8px;
+            }
         }
     </style>
 </head>
@@ -578,6 +965,18 @@
                             <div class="balance-label">代币余额</div>
                             <div class="balance-value" id="tokenBalance">-</div>
                             <div class="balance-unit">MockERC20</div>
+                        </div>
+                    </div>
+
+                    <!-- 合约地址显示 -->
+                    <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1);">
+                        <div class="account-info-row">
+                            <span class="account-label">🔐 多签钱包:</span>
+                            <span class="account-value" id="multiSigDisplay" style="font-size: 0.75em; word-break: break-all; font-family: monospace;">-</span>
+                        </div>
+                        <div class="account-info-row">
+                            <span class="account-label">💰 代币合约:</span>
+                            <span class="account-value" id="tokenDisplay" style="font-size: 0.75em; word-break: break-all; font-family: monospace;">-</span>
                         </div>
                     </div>
                 </div>
@@ -649,14 +1048,48 @@
                 <h2>💰 交易操作</h2>
 
                 <h3>提交新交易</h3>
+
+                <!-- 地址选择：二级级联 -->
                 <div class="input-group">
-                    <label>接收地址:</label>
-                    <input type="text" id="recipientAddress" placeholder="0x...">
+                    <label>接收地址类型:</label>
+                    <select id="recipientTypeSelect" onchange="updateAddressList()">
+                        <option value="">-- 选择地址类型 --</option>
+                        <option value="owner">👤 钱包所有者</option>
+                        <option value="special">⭐ 特殊地址</option>
+                        <option value="custom">🔧 自定义地址</option>
+                    </select>
                 </div>
+
+                <div class="input-group">
+                    <label>具体地址:</label>
+                    <select id="recipientAddressSelect" onchange="handleRecipientChange()" disabled>
+                        <option value="">-- 先选择地址类型 --</option>
+                    </select>
+                    <div class="custom-input-wrapper" id="recipientCustomWrapper">
+                        <input type="text" id="recipientAddress" placeholder="输入自定义地址 0x..." style="margin-top: 10px;">
+                    </div>
+                </div>
+
+                <!-- 金额选择：二级级联 -->
+                <div class="input-group">
+                    <label>金额类型:</label>
+                    <select id="amountTypeSelect" onchange="updateAmountList()">
+                        <option value="">-- 选择金额类型 --</option>
+                        <option value="preset">📊 预设比例</option>
+                        <option value="custom">🔧 自定义金额</option>
+                    </select>
+                </div>
+
                 <div class="input-group">
                     <label>转账金额 (MTK):</label>
-                    <input type="number" id="transferAmount" placeholder="100" value="100">
+                    <select id="transferAmountSelect" onchange="handleAmountChange()" disabled>
+                        <option value="">-- 先选择金额类型 --</option>
+                    </select>
+                    <div class="custom-input-wrapper" id="amountCustomWrapper">
+                        <input type="number" id="transferAmount" placeholder="输入自定义金额" style="margin-top: 10px;">
+                    </div>
                 </div>
+
                 <button class="btn-success" onclick="submitTransaction()">📤 提交交易</button>
 
                 <h3>查询交易</h3>
@@ -682,7 +1115,35 @@
 
                 <div class="input-group">
                     <label>选择交易 ID:</label>
-                    <input type="number" id="actionTxId" placeholder="0" value="0">
+                    <input type="number" id="actionTxId" placeholder="0" value="0" onchange="loadTransactionDetails()">
+                </div>
+
+                <!-- Transaction Details Preview -->
+                <div id="txDetailsPreview" class="card" style="background: #f0f4ff; margin: 15px 0; display: none;">
+                    <h3 style="margin-top: 0; color: #667eea;">📊 交易详情预览</h3>
+                    <div class="state-item">
+                        <span class="state-label">接收地址:</span>
+                        <span class="state-value" id="previewTo">-</span>
+                    </div>
+                    <div class="state-item">
+                        <span class="state-label">转账金额:</span>
+                        <span class="state-value" id="previewValue">-</span>
+                    </div>
+                    <div class="state-item">
+                        <span class="state-label">确认数:</span>
+                        <span class="state-value" id="previewConfirmations">-</span>
+                    </div>
+                    <div class="state-item">
+                        <span class="state-label">所需确认数:</span>
+                        <span class="state-value" id="previewRequired">-</span>
+                    </div>
+                    <div class="progress-bar" style="margin-top: 15px;">
+                        <div class="progress-fill" id="confirmationProgress" style="width: 0%; background: #667eea; height: 24px; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 0.9em; transition: width 0.3s ease;">0/0</div>
+                    </div>
+                    <div class="state-item">
+                        <span class="state-label">执行状态:</span>
+                        <span class="state-value" id="previewExecuted">-</span>
+                    </div>
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
@@ -696,6 +1157,17 @@
                 </div>
             </div>
 
+            <!-- Pending Transactions List -->
+            <div class="card full-width">
+                <h2>📋 待处理交易列表</h2>
+                <button class="btn-primary" onclick="refreshTransactionsList()" style="margin-bottom: 10px;">🔄 刷新列表</button>
+                <div id="transactionsList" style="overflow-x: auto;">
+                    <div style="color: #999; text-align: center; padding: 20px;">
+                        加载中...
+                    </div>
+                </div>
+            </div>
+
             <!-- Event Log -->
             <div class="card full-width">
                 <h2>📝 事件日志</h2>
@@ -705,6 +1177,73 @@
                         等待事件...
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transaction Confirmation Modal -->
+    <div id="confirmationModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>📋 交易确认</h2>
+                <button class="modal-close" onclick="closeConfirmationModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">接收地址:</span>
+                    <span class="confirmation-value" id="confirmRecipient">-</span>
+                </div>
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">转账金额:</span>
+                    <span class="confirmation-value" id="confirmAmount">-</span>
+                </div>
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">代币合约:</span>
+                    <span class="confirmation-value" id="confirmTokenAddress">-</span>
+                </div>
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">钱包合约:</span>
+                    <span class="confirmation-value" id="confirmWalletAddress">-</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-danger" onclick="closeConfirmationModal()">❌ 取消</button>
+                <button class="btn-success" onclick="proceedWithTransaction()">✅ 确认并提交</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transaction Result Modal -->
+    <div id="resultModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>✅ 交易成功</h2>
+                <button class="modal-close" onclick="closeResultModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="result-success-icon">✓</div>
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">交易 ID:</span>
+                    <span class="confirmation-value" id="resultTxId">-</span>
+                </div>
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">交易哈希:</span>
+                    <span class="confirmation-value" id="resultTxHash">-</span>
+                </div>
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">区块号:</span>
+                    <span class="confirmation-value" id="resultBlockNumber">-</span>
+                </div>
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">Gas 使用:</span>
+                    <span class="confirmation-value" id="resultGasUsed">-</span>
+                </div>
+                <div class="info-box" style="margin-top: 15px;">
+                    <strong>💡 提示:</strong> 交易已成功提交到区块链，您可以使用上方的<strong>交易 ID</strong>在"查询交易"部分查看详情。
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-primary" onclick="closeResultModal()">✅ 关闭</button>
             </div>
         </div>
     </div>
@@ -745,9 +1284,27 @@
         let walletContract;
         let tokenContract;
         let eventLog = [];
+        let refreshInterval = null;  // 自动刷新定时器
+        let cachedRequiredSignatures = null;  // 缓存所需签名数，减少 RPC 调用
+
+        // Transaction confirmation state
+        let pendingTransaction = {
+            recipient: '',
+            amount: '',
+            tokenAddress: '',
+            walletAddress: ''
+        };
+
+        // 地址列表 - 按类型分类
+        let addressListByType = {
+            owner: [],  // 从合约动态获取
+            special: [
+                { value: '0x0000000000000000000000000000000000000000', label: '🔥 销毁地址 (零地址)' }
+            ]
+        };
 
         // Diagnostic function for debugging
-        function runDiagnostics() {
+        async function runDiagnostics() {
             addLog('诊断', '=== 开始系统诊断 ===');
 
             // 检查 ethers.js
@@ -762,7 +1319,21 @@
                 addLog('诊断', '✅ window.ethereum 对象已检测到');
                 addLog('诊断', `   - isMetaMask: ${window.ethereum.isMetaMask || 'N/A'}`);
                 addLog('诊断', `   - networkVersion: ${window.ethereum.networkVersion || 'N/A'}`);
-                addLog('诊断', `   - chainId: ${window.ethereum.chainId || 'N/A'}`);
+                addLog('诊断', `   - chainId (十进制): ${parseInt(window.ethereum.chainId, 16) || 'N/A'}`);
+
+                // 检查网络配置
+                try {
+                    const chainId = parseInt(window.ethereum.chainId, 16);
+                    if (chainId === 31337) {
+                        addLog('诊断', '✅ MetaMask 正连接到本地网络 (Chain ID: 31337)');
+                    } else {
+                        addLog('诊断', `⚠️ MetaMask 连接到非本地网络 (Chain ID: ${chainId})`);
+                        addLog('诊断', '   需要的网络: Localhost 8545 (Chain ID: 31337)');
+                        addLog('诊断', '   解决方案: 点击"连接 MetaMask"按钮，会自动配置网络');
+                    }
+                } catch (e) {
+                    addLog('诊断', '⚠️ 无法读取网络信息');
+                }
             } else {
                 addLog('诊断', '❌ window.ethereum 未检测到 - Chrome 可能阻止了 MetaMask 访问');
                 addLog('诊断', '   解决方案：');
@@ -772,14 +1343,53 @@
                 addLog('诊断', '   4️⃣ 刷新页面后重试');
             }
 
+            // 检查 Anvil 节点
+            try {
+                addLog('诊断', '正在检查本地 Anvil 节点 (http://localhost:8545)...');
+                const response = await fetch('http://localhost:8545', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_chainId', params: [], id: 1 })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    const chainId = parseInt(data.result, 16);
+                    addLog('诊断', `✅ Anvil 节点正在运行 (Chain ID: ${chainId})`);
+                } else {
+                    addLog('诊断', '❌ Anvil 节点未正确响应');
+                }
+            } catch (error) {
+                addLog('诊断', '❌ Anvil 节点未运行或无法连接 (http://localhost:8545)');
+                addLog('诊断', '   解决方案: 运行 deploy.sh 脚本启动本地开发环境');
+            }
+
             // 检查浏览器
             addLog('诊断', `浏览器: ${navigator.userAgent.split(' ').pop()}`);
             addLog('诊断', '=== 诊断完成 ===');
         }
 
         // Initialize
-        window.addEventListener('load', () => {
-            addLog('系统', 'Web3 dApp 已加载，检查 MetaMask...');
+        window.addEventListener('load', async () => {
+            addLog('系统', 'Web3 dApp 已加载，检查 ethers.js...');
+
+            // 等待 ethers.js 加载
+            const ethersLoaded = await waitForEthers();
+            if (!ethersLoaded) {
+                addLog('错误', '❌ ethers.js 库加载失败，请刷新页面或检查网络连接');
+                alert('❌ ethers.js 库加载失败\n\n请检查网络连接，然后刷新页面重试。');
+                return;
+            }
+
+            addLog('系统', '✅ ethers.js 已加载');
+
+            // 显示配置中的合约地址
+            if (deploymentConfig.multiSigAddress && deploymentConfig.tokenAddress) {
+                updateContractAddressDisplay(deploymentConfig.multiSigAddress, deploymentConfig.tokenAddress);
+                addLog('系统', '✅ 合约地址已从配置加载');
+            }
+
+            addLog('系统', '检查 MetaMask...');
 
             // Run diagnostics first
             setTimeout(() => {
@@ -997,6 +1607,24 @@ D. 最后方案：
             }
         }
 
+        // 更新页面上显示的合约地址
+        function updateContractAddressDisplay(walletAddr, tokenAddr) {
+            // 如果页面上有显示地址的元素，就更新它们
+            const multiSigDisplay = document.getElementById('multiSigDisplay');
+            const tokenDisplay = document.getElementById('tokenDisplay');
+
+            if (multiSigDisplay) {
+                multiSigDisplay.textContent = walletAddr || '-';
+                multiSigDisplay.title = walletAddr; // 鼠标悬停时显示完整地址
+            }
+            if (tokenDisplay) {
+                tokenDisplay.textContent = tokenAddr || '-';
+                tokenDisplay.title = tokenAddr; // 鼠标悬停时显示完整地址
+            }
+
+            addLog('系统', `📋 合约地址已显示`);
+        }
+
         async function connectWallet() {
             try {
                 // Check if already connected
@@ -1083,6 +1711,9 @@ D. 最后方案：
                 const network = await provider.getNetwork();
                 console.log('Network:', network);
                 addLog('成功', `✅ 网络: ${network.name} (Chain ID: ${network.chainId})`);
+
+                // 验证网络配置
+                await verifyNetworkConfiguration(network);
 
                 // Update UI with new account card design
                 updateAccountUI(currentAccount, network);
@@ -1179,28 +1810,66 @@ D. 最后方案：
             try {
                 if (!signer) {
                     alert('请先连接 MetaMask');
+                    addLog('错误', 'signer 未初始化，需要先连接 MetaMask');
                     return;
                 }
 
-                const walletAddr = document.getElementById('walletAddress').value.trim();
-                const tokenAddr = document.getElementById('tokenAddress').value.trim();
+                addLog('调试', '检查部署配置...');
+                addLog('调试', `deploymentConfig: ${JSON.stringify(deploymentConfig)}`);
+
+                // 使用配置中的地址，不再需要手动输入
+                const walletAddr = deploymentConfig.multiSigAddress;
+                const tokenAddr = deploymentConfig.tokenAddress;
+
+                addLog('调试', `钱包地址: ${walletAddr}`);
+                addLog('调试', `代币地址: ${tokenAddr}`);
 
                 if (!walletAddr || !tokenAddr) {
-                    alert('请填入合约地址');
+                    const missing = [];
+                    if (!walletAddr) missing.push('MULTISIG_ADDRESS');
+                    if (!tokenAddr) missing.push('TOKEN_ADDRESS');
+                    alert('❌ 无法找到合约地址\n\n缺少: ' + missing.join(', ') + '\n\n请确保 .env.deployed 文件存在且配置正确，或运行 bash deploy.sh sync 同步地址');
+                    addLog('错误', '缺少部署地址：' + missing.join(', '));
                     return;
                 }
+
+                // 验证地址格式
+                if (!ethers.utils.isAddress(walletAddr)) {
+                    alert('❌ 无效的 MultiSigWallet 地址格式：' + walletAddr);
+                    addLog('错误', '无效的 MultiSigWallet 地址格式：' + walletAddr);
+                    return;
+                }
+
+                if (!ethers.utils.isAddress(tokenAddr)) {
+                    alert('❌ 无效的 TOKEN 地址格式：' + tokenAddr);
+                    addLog('错误', '无效的 TOKEN 地址格式：' + tokenAddr);
+                    return;
+                }
+
+                addLog('系统', '✅ 地址格式验证通过');
+                addLog('系统', '正在加载合约...');
 
                 // Load contracts
                 walletContract = new ethers.Contract(walletAddr, MULTISIG_ABI, signer);
                 tokenContract = new ethers.Contract(tokenAddr, ERC20_ABI, signer);
 
-                addLog('合约', `MultiSigWallet 已加载: ${walletAddr}`);
-                addLog('合约', `MockERC20 已加载: ${tokenAddr}`);
+                addLog('调试', `✓ 合约对象已创建`);
+                addLog('调试', `walletContract.address: ${walletContract.address}`);
+                addLog('调试', `tokenContract.address: ${tokenContract.address}`);
+
+                addLog('成功', `✅ MultiSigWallet 已加载: ${walletAddr}`);
+                addLog('成功', `✅ MockERC20 已加载: ${tokenAddr}`);
+
+                // 在页面上显示合约地址
+                updateContractAddressDisplay(walletAddr, tokenAddr);
 
                 // Setup event listeners
+                addLog('调试', '正在设置事件监听器...');
                 setupEventListeners();
+                addLog('调试', '✓ 事件监听器已设置');
 
                 // Refresh state
+                addLog('调试', '调用 refreshState()...');
                 await refreshState();
 
                 // Refresh balances now that contracts are loaded
@@ -1209,11 +1878,29 @@ D. 最后方案：
                     refreshBalances();
                 }, 500);
 
+                // Load owner addresses for transaction form
+                setTimeout(() => {
+                    addLog('系统', '正在加载交易表单数据...');
+                    loadOwnerAddresses();
+                }, 800);
+
                 alert('合约加载成功！');
 
             } catch (error) {
-                console.error(error);
+                console.error('loadContracts error:', error);
                 addLog('错误', `加载合约失败: ${error.message}`);
+                addLog('调试', `错误代码: ${error.code}`);
+                addLog('调试', `错误名称: ${error.name}`);
+                addLog('调试', `错误堆栈: ${error.stack}`);
+
+                // 特殊错误处理
+                if (error.message && error.message.includes('invalid address')) {
+                    addLog('错误', '⚠️ 地址格式无效，请检查 .env.deployed');
+                }
+                if (error.message && error.message.includes('network')) {
+                    addLog('错误', '⚠️ 网络连接问题');
+                }
+
                 alert('加载合约失败: ' + error.message);
             }
         }
@@ -1228,104 +1915,715 @@ D. 最后方案：
 
             // Listen for other events
             walletContract.on("SubmitTransaction", (txId, token, to, value, data) => {
-                addLog('事件', `提交交易 #${txId} (发送 ${ethers.utils.formatEther(value)} MTK 到 ${to})`);
+                addLog('事件', `✅ 新交易已提交 #${txId} (发送 ${ethers.utils.formatEther(value)} MTK 到 ${to})`);
                 refreshState();
             });
 
             walletContract.on("ConfirmTransaction", (owner, txId) => {
-                addLog('事件', `${owner} 确认了交易 #${txId}`);
+                addLog('事件', `👤 ${owner.substring(0, 6)}... 确认了交易 #${txId}`);
                 refreshState();
             });
 
             walletContract.on("RevokeConfirmation", (owner, txId) => {
-                addLog('事件', `${owner} 撤销了交易 #${txId} 的确认`);
+                addLog('事件', `↩️ ${owner.substring(0, 6)}... 撤销了交易 #${txId} 的确认`);
                 refreshState();
             });
 
             walletContract.on("ExecuteTransaction", (txId) => {
-                addLog('事件', `✅ 交易 #${txId} 已执行`);
+                addLog('事件', `⚡ 交易 #${txId} 已执行`);
                 refreshState();
             });
+
+            // 启动自动刷新机制
+            startAutoRefresh();
+        }
+
+        // 启动自动刷新
+        function startAutoRefresh() {
+            // 如果已有定时器，先清除
+            if (refreshInterval) {
+                clearInterval(refreshInterval);
+            }
+
+            // 每 5 秒刷新一次状态
+            refreshInterval = setInterval(() => {
+                refreshState();
+            }, 5000);
+
+            addLog('系统', '✅ 已启动自动刷新 (每 5 秒)');
+        }
+
+        // 停止自动刷新
+        function stopAutoRefresh() {
+            if (refreshInterval) {
+                clearInterval(refreshInterval);
+                refreshInterval = null;
+                addLog('系统', '⏸️ 已停止自动刷新');
+            }
         }
 
         async function refreshState() {
             try {
-                if (!walletContract || !tokenContract) {
+                // 详细检查合约初始化状态
+                if (!walletContract) {
+                    addLog('调试', '❌ walletContract 未初始化');
+                    addLog('调试', `deploymentConfig.multiSigAddress: ${deploymentConfig.multiSigAddress}`);
+                    return;
+                }
+                if (!tokenContract) {
+                    addLog('调试', '❌ tokenContract 未初始化');
+                    addLog('调试', `deploymentConfig.tokenAddress: ${deploymentConfig.tokenAddress}`);
+                    return;
+                }
+                if (!currentAccount) {
+                    addLog('调试', '❌ currentAccount 未设置');
                     return;
                 }
 
+                addLog('调试', '正在刷新合约状态...');
+                addLog('调试', `walletContract.address: ${walletContract.address}`);
+                addLog('调试', `tokenContract.address: ${tokenContract.address}`);
+
                 // Get wallet info
+                addLog('调试', '调用 getOwners()...');
                 const owners = await walletContract.getOwners();
+                addLog('调试', `✓ getOwners() 成功，获得 ${owners.length} 个所有者`);
+
+                addLog('调试', '调用 required()...');
                 const required = await walletContract.required();
+                addLog('调试', `✓ required() 成功：${required}`);
+
+                addLog('调试', '调用 getTransactionCount()...');
                 const txCount = await walletContract.getTransactionCount();
+                addLog('调试', `✓ getTransactionCount() 成功：${txCount}`);
+
+                // 缓存 required 值，供错误处理函数使用
+                cachedRequiredSignatures = required;
 
                 document.getElementById('ownerCount').textContent = owners.length;
                 document.getElementById('requiredSigs').textContent = `${required} of ${owners.length}`;
                 document.getElementById('txCount').textContent = txCount.toString();
 
                 // Get balances
+                addLog('调试', `调用 balanceOf(${walletContract.address})...`);
                 const walletBalance = await tokenContract.balanceOf(walletContract.address);
+                addLog('调试', `✓ 钱包余额: ${ethers.utils.formatEther(walletBalance)}`);
+
+                addLog('调试', `调用 balanceOf(${currentAccount})...`);
                 const userBalance = await tokenContract.balanceOf(currentAccount);
+                addLog('调试', `✓ 用户余额: ${ethers.utils.formatEther(userBalance)}`);
 
                 document.getElementById('walletBalance').textContent = ethers.utils.formatEther(walletBalance);
                 document.getElementById('userBalance').textContent = ethers.utils.formatEther(userBalance);
 
-                addLog('刷新', '状态已更新');
+                addLog('刷新', '✅ 状态已更新');
+
+                // 刷新交易列表
+                await refreshTransactionsList();
 
             } catch (error) {
-                console.error(error);
+                console.error('refreshState error:', error);
                 addLog('错误', `刷新状态失败: ${error.message}`);
+                addLog('调试', `错误代码: ${error.code}`);
+                addLog('调试', `错误名称: ${error.name}`);
+
+                // 特殊错误处理
+                if (error.message && error.message.includes('network')) {
+                    addLog('错误', '⚠️ 网络连接问题，请检查 RPC URL 是否正确');
+                }
+                if (error.message && error.message.includes('invalid address')) {
+                    addLog('错误', '⚠️ 无效的合约地址格式');
+                }
+                if (error.message && error.message.includes('CALL_EXCEPTION')) {
+                    addLog('错误', '⚠️ 合约调用异常，可能是合约地址错误');
+                }
             }
         }
 
-        async function submitTransaction() {
+        // 刷新交易列表
+        async function refreshTransactionsList() {
             try {
-                if (!walletContract || !tokenContract) {
-                    alert('请先加载合约');
+                if (!walletContract) {
                     return;
                 }
 
-                const recipient = document.getElementById('recipientAddress').value.trim();
-                const amount = document.getElementById('transferAmount').value;
+                const txCount = await walletContract.getTransactionCount();
+                const required = await walletContract.required();
+                const listDiv = document.getElementById('transactionsList');
 
-                if (!recipient || !amount) {
-                    alert('请填写接收地址和金额');
+                if (txCount === 0) {
+                    listDiv.innerHTML = '<div style="color: #999; text-align: center; padding: 20px;">暂无交易</div>';
                     return;
                 }
 
-                addLog('提交', '正在提交交易...');
+                let html = '<div style="display: grid; gap: 0;">';
 
-                const amountWei = ethers.utils.parseEther(amount);
-                const tx = await walletContract.submitTransaction(
-                    tokenContract.address,
-                    recipient,
-                    amountWei,
-                    "0x"
-                );
+                // 反向遍历交易，显示最新的交易
+                for (let i = txCount - 1; i >= 0; i--) {
+                    try {
+                        const tx = await walletContract.getTransaction(i);
+                        const isReady = await walletContract.isTransactionReady(i);
+                        const confirmations = await walletContract.getConfirmations(i);
 
-                addLog('交易', `交易哈希: ${tx.hash}`);
+                        const value = ethers.utils.formatEther(tx.value);
+                        const toAddress = tx.to.substring(0, 8) + '...' + tx.to.substring(tx.to.length - 6);
 
-                const receipt = await tx.wait();
-                addLog('成功', '交易已提交！');
+                        let statusClass = '';
+                        let statusText = '';
+                        if (tx.executed) {
+                            statusClass = 'executed';
+                            statusText = '✅ 已执行';
+                        } else if (isReady) {
+                            statusClass = 'ready';
+                            statusText = '⚡ 可执行';
+                        } else {
+                            statusClass = 'pending';
+                            statusText = '⏳ 待确认';
+                        }
 
-                await refreshState();
+                        const confirmationPercent = required > 0 ? (confirmations.length / required) * 100 : 0;
+
+                        html += `
+                            <div class="transaction-row ${statusClass}" onclick="selectTransaction(${i})">
+                                <div class="tx-id">#${i}</div>
+                                <div class="tx-info">
+                                    <div class="tx-address">📍 ${toAddress}</div>
+                                    <div class="tx-amount">💰 ${value} MTK</div>
+                                </div>
+                                <div class="tx-confirmations">${confirmations.length}/${required}</div>
+                                <div>
+                                    <div class="progress-bar" style="background: #e0e0e0; border-radius: 4px; overflow: hidden; height: 20px;">
+                                        <div style="width: ${confirmationPercent}%; background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); height: 100%; transition: width 0.3s ease;"></div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <span class="tx-status-badge tx-status-${statusClass === 'executed' ? 'executed' : statusClass === 'ready' ? 'ready' : 'pending'}">
+                                        ${statusText}
+                                    </span>
+                                </div>
+                            </div>
+                        `;
+                    } catch (error) {
+                        console.error(`Error loading transaction ${i}:`, error);
+                    }
+                }
+
+                html += '</div>';
+                listDiv.innerHTML = html;
 
             } catch (error) {
-                console.error(error);
-                addLog('错误', `提交失败: ${error.message}`);
+                console.error('Error refreshing transactions list:', error);
+                document.getElementById('transactionsList').innerHTML = '<div style="color: red; text-align: center; padding: 20px;">加载失败: ' + error.message + '</div>';
+            }
+        }
 
-                // 检查是否是钱包锁定错误
-                if (error.code === 4100 || error.code === -32603 || (error.message && (
-                    error.message.includes('locked') ||
-                    error.message.includes('Unauthorized') ||
-                    error.message.includes('keyring') ||
-                    error.message.toLowerCase().includes('user denied')
-                ))) {
-                    alert('🔒 操作被拒绝或钱包已锁定\n\n请按照以下步骤：\n1. 点击浏览器右上角的 MetaMask 图标\n2. 输入密码解锁钱包\n3. 重新提交交易');
-                    addLog('错误', '钱包被锁定或拒绝签署 - 请解锁 MetaMask');
-                } else {
-                    alert('提交交易失败: ' + error.message);
+        // 选择交易（点击列表中的交易时）
+        function selectTransaction(txId) {
+            document.getElementById('actionTxId').value = txId;
+            loadTransactionDetails();
+        }
+
+        // 加载交易详情预览
+        async function loadTransactionDetails() {
+            try {
+                if (!walletContract) {
+                    return;
                 }
+
+                const txIdStr = document.getElementById('actionTxId').value.trim();
+                if (!txIdStr || txIdStr === '') {
+                    document.getElementById('txDetailsPreview').style.display = 'none';
+                    return;
+                }
+
+                const txId = parseInt(txIdStr, 10);
+                if (isNaN(txId) || txId < 0) {
+                    document.getElementById('txDetailsPreview').style.display = 'none';
+                    return;
+                }
+
+                // 先检查交易是否存在
+                const txCount = await walletContract.getTransactionCount();
+                if (txId >= txCount) {
+                    document.getElementById('txDetailsPreview').innerHTML =
+                        `<div style="color: #ff6b6b; text-align: center; padding: 16px; background: rgba(255, 107, 107, 0.1); border-radius: 8px;">
+                            ❌ 交易 #${txId} 不存在<br/>
+                            <small style="color: #999;">当前共有 ${txCount} 笔交易 (ID: 0-${txCount - 1})</small>
+                        </div>`;
+                    document.getElementById('txDetailsPreview').style.display = 'block';
+                    return;
+                }
+
+                const tx = await walletContract.getTransaction(txId);
+                const isReady = await walletContract.isTransactionReady(txId);
+                const confirmations = await walletContract.getConfirmations(txId);
+                const required = await walletContract.required();
+
+                const value = ethers.utils.formatEther(tx.value);
+                const toAddress = tx.to;
+
+                // 更新预览
+                document.getElementById('previewTo').textContent = toAddress;
+                document.getElementById('previewValue').textContent = `${value} MTK`;
+                document.getElementById('previewConfirmations').textContent = confirmations.length;
+                document.getElementById('previewRequired').textContent = required;
+                document.getElementById('previewExecuted').textContent = tx.executed ? '✅ 已执行' : '❌ 未执行';
+
+                // 更新进度条
+                const confirmationPercent = required > 0 ? (confirmations.length / required) * 100 : 0;
+                const progressFill = document.getElementById('confirmationProgress');
+                progressFill.style.width = confirmationPercent + '%';
+                progressFill.textContent = `${confirmations.length}/${required}`;
+
+                // 更新进度条颜色
+                if (tx.executed) {
+                    progressFill.style.background = '#10b981';
+                } else if (isReady) {
+                    progressFill.style.background = '#f59e0b';
+                } else {
+                    progressFill.style.background = 'linear-gradient(90deg, #667eea 0%, #764ba2 100%)';
+                }
+
+                document.getElementById('txDetailsPreview').style.display = 'block';
+
+                addLog('查询', `已加载交易 #${txId} 的详情`);
+
+            } catch (error) {
+                console.error('Error loading transaction details:', error);
+
+                let errorMsg = error.message;
+
+                // 特殊处理 Panic 错误
+                if (error.errorName === 'Panic') {
+                    const txIdStr = document.getElementById('actionTxId').value.trim();
+                    errorMsg = `交易 #${txIdStr} 不存在或已被删除`;
+                } else if (error.reason) {
+                    errorMsg = error.reason;
+                }
+
+                document.getElementById('txDetailsPreview').innerHTML =
+                    `<div style="color: #ff6b6b; text-align: center; padding: 16px; background: rgba(255, 107, 107, 0.1); border-radius: 8px;">
+                        ❌ ${errorMsg}<br/>
+                        <small style="color: #999;">请在"📋 待处理交易列表"中选择一个有效的交易</small>
+                    </div>`;
+                document.getElementById('txDetailsPreview').style.display = 'block';
+
+                addLog('错误', `加载交易详情失败: ${errorMsg}`);
+            }
+        }
+
+        // ===== 网络验证和配置 =====
+
+        // 验证网络配置 - 自动处理网络切换
+        async function verifyNetworkConfiguration(network) {
+            try {
+                // 检查是否是本地网络 (Chain ID: 31337)
+                if (network.chainId !== 31337) {
+                    addLog('警告', `⚠️ 当前网络 (Chain ID: ${network.chainId}) 不是本地开发网络！`);
+                    addLog('信息', '应用需要连接到 localhost:8545 (Chain ID: 31337)');
+                    addLog('系统', '正在自动切换网络...');
+
+                    // 直接尝试添加/切换网络（无需用户确认）
+                    await addLocalNetworkToMetaMask();
+                } else {
+                    addLog('成功', '✅ 网络配置正确 (Localhost 8545)');
+                }
+            } catch (error) {
+                console.error('Network verification error:', error);
+                addLog('提示', '⚠️ 网络验证出错，但可以继续使用');
+            }
+        }
+
+        // 自动添加本地网络到 MetaMask - 智能处理错误
+        async function addLocalNetworkToMetaMask() {
+            try {
+                addLog('系统', '正在添加/切换本地网络到 MetaMask...');
+
+                const result = await window.ethereum.request({
+                    method: 'wallet_addEthereumChain',
+                    params: [
+                        {
+                            chainId: '0x7a69',  // 31337 in hex
+                            chainName: 'Localhost 8545',
+                            rpcUrls: ['http://localhost:8545'],
+                            nativeCurrency: {
+                                name: 'Ethereum',
+                                symbol: 'ETH',
+                                decimals: 18,
+                            },
+                            blockExplorerUrls: null,
+                        },
+                    ],
+                });
+
+                addLog('成功', '✅ 本地网络已配置');
+
+                // 等一下让网络切换完成
+                setTimeout(async () => {
+                    try {
+                        const newNetwork = await provider.getNetwork();
+                        if (newNetwork.chainId === 31337) {
+                            addLog('成功', `✅ 已成功切换到: Localhost 8545 (Chain ID: 31337)`);
+                        }
+                    } catch (e) {
+                        console.error('Error getting new network:', e);
+                    }
+                }, 1500);
+
+            } catch (error) {
+                console.error('Network error:', error);
+
+                if (error.code === 4902) {
+                    // 网络不存在 - 这不应该发生，因为我们在请求添加
+                    addLog('提示', '⚠️ 网络配置遇到问题');
+                    showNetworkManualSetupGuide();
+                } else if (error.code === -32002) {
+                    // 请求已在处理中
+                    addLog('提示', '⏳ 请在 MetaMask 中确认添加网络的请求');
+                } else if (error.code === 4001) {
+                    // 用户拒绝
+                    addLog('提示', 'ℹ️ 用户拒绝了网络切换');
+                    showNetworkManualSetupGuide();
+                } else if (error.message && error.message.includes('already exists')) {
+                    // 网络已存在，尝试直接切换
+                    addLog('系统', '网络已存在，正在切换...');
+                    await switchToLocalhostNetwork();
+                } else {
+                    console.error('Unexpected network error:', error);
+                    addLog('错误', `网络配置失败: ${error.message}`);
+                    showNetworkManualSetupGuide();
+                }
+            }
+        }
+
+        // 尝试直接切换到 Localhost 网络
+        async function switchToLocalhostNetwork() {
+            try {
+                await window.ethereum.request({
+                    method: 'wallet_switchEthereumChain',
+                    params: [{ chainId: '0x7a69' }],  // 31337 in hex
+                });
+                addLog('成功', '✅ 已切换到 Localhost 8545');
+            } catch (switchError) {
+                if (switchError.code === 4902) {
+                    // Network doesn't exist
+                    addLog('提示', '⚠️ Localhost 网络未添加，请手动配置');
+                    showNetworkManualSetupGuide();
+                } else if (switchError.code === 4001) {
+                    addLog('提示', '用户拒绝了网络切换');
+                } else {
+                    console.error('Switch network error:', switchError);
+                }
+            }
+        }
+
+        // 显示手动设置指南
+        function showNetworkManualSetupGuide() {
+            const guide = `
+🔧 网络手动配置指南：
+
+请在 MetaMask 中手动添加/修改网络：
+
+1️⃣ 打开 MetaMask，点击顶部网络选择
+2️⃣ 点击 "添加网络" 或 "自定义 RPC"
+3️⃣ 填入以下信息：
+   • 网络名称: Localhost 8545
+   • RPC URL: http://localhost:8545
+   • 链 ID: 31337
+   • 货币符号: ETH
+4️⃣ 点击 "保存"
+5️⃣ 刷新此网页
+
+如果已配置但仍未连接，请：
+1. 在 MetaMask 中选择 "Localhost 8545" 网络
+2. 在此页面点击 "🔄 刷新余额" 按钮
+            `;
+
+            addLog('信息', guide);
+            alert('需要网络配置。请查看页面下方的"📝 事件日志"获取详细说明');
+        }
+
+        // ===== 地址和金额级联逻辑 =====
+
+        // 加载所有者地址
+        async function loadOwnerAddresses() {
+            try {
+                addLog('调试', '正在加载所有者地址...');
+
+                if (!walletContract) {
+                    addLog('调试', '❌ walletContract 未初始化');
+                    addLog('调试', `deploymentConfig.multiSigAddress: ${deploymentConfig.multiSigAddress}`);
+                    return;
+                }
+
+                addLog('调试', `walletContract.address: ${walletContract.address}`);
+                addLog('调试', '调用 getOwners()...');
+
+                const owners = await walletContract.getOwners();
+
+                addLog('调试', `✓ getOwners() 成功，获得 ${owners.length} 个所有者`);
+
+                addressListByType.owner = owners.map((owner, index) => {
+                    addLog('调试', `  Owner ${index + 1}: ${owner}`);
+                    return {
+                        value: owner,
+                        label: `Owner ${index + 1} (${owner.substring(0, 6)}...)`
+                    };
+                });
+
+                addLog('系统', `✅ 已加载 ${owners.length} 个钱包所有者`);
+            } catch (error) {
+                console.error('Error loading owner addresses:', error);
+                addLog('错误', `加载所有者地址失败: ${error.message}`);
+                addLog('调试', `错误代码: ${error.code}`);
+                addLog('调试', `错误名称: ${error.name}`);
+
+                // 特殊错误处理
+                if (error.message && error.message.includes('network')) {
+                    addLog('错误', '⚠️ 网络连接问题，请检查 RPC URL 是否正确');
+                }
+                if (error.message && error.message.includes('invalid address')) {
+                    addLog('错误', '⚠️ 无效的合约地址格式');
+                }
+                if (error.message && error.message.includes('CALL_EXCEPTION')) {
+                    addLog('错误', '⚠️ 合约调用异常，可能是合约地址错误');
+                }
+            }
+        }
+
+        // 一级选择变化：更新地址列表
+        async function updateAddressList() {
+            const typeSelect = document.getElementById('recipientTypeSelect');
+            const addressSelect = document.getElementById('recipientAddressSelect');
+            const customWrapper = document.getElementById('recipientCustomWrapper');
+            const selectedType = typeSelect.value;
+
+            // 清空二级选择
+            addressSelect.innerHTML = '<option value="">-- 选择具体地址 --</option>';
+            customWrapper.classList.remove('show');
+            document.getElementById('recipientAddress').value = '';
+
+            if (!selectedType) {
+                addressSelect.disabled = true;
+                return;
+            }
+
+            addressSelect.disabled = false;
+
+            if (selectedType === 'custom') {
+                // 自定义地址：显示输入框
+                customWrapper.classList.add('show');
+                addressSelect.classList.add('select-hidden');
+            } else {
+                // 加载该类型的地址列表
+                addressSelect.classList.remove('select-hidden');
+
+                // 如果是 owner 类型且列表为空，自动加载所有者地址
+                if (selectedType === 'owner' && (!addressListByType.owner || addressListByType.owner.length === 0)) {
+                    addressSelect.innerHTML = '<option value="">⏳ 正在加载所有者地址...</option>';
+                    addressSelect.disabled = true;
+
+                    try {
+                        addLog('系统', '正在加载所有者地址...');
+                        await loadOwnerAddresses();
+                        addLog('系统', '✅ 所有者地址加载完成');
+                    } catch (error) {
+                        addLog('错误', `加载所有者地址失败: ${error.message}`);
+                        addressSelect.innerHTML = '<option value="">❌ 加载失败</option>';
+                        return;
+                    }
+                }
+
+                const addresses = addressListByType[selectedType] || [];
+
+                // 重新初始化 select 选项
+                addressSelect.innerHTML = '<option value="">-- 选择具体地址 --</option>';
+
+                addresses.forEach(addr => {
+                    const option = document.createElement('option');
+                    option.value = addr.value;
+                    option.textContent = addr.label;
+                    addressSelect.appendChild(option);
+                });
+
+                if (addresses.length === 0) {
+                    addressSelect.innerHTML = '<option value="">-- 无可用地址 --</option>';
+                    addressSelect.disabled = true;
+                    addLog('警告', `地址类型 "${selectedType}" 无可用地址`);
+                } else {
+                    addressSelect.disabled = false;
+                }
+            }
+        }
+
+        // 二级地址选择变化
+        function handleRecipientChange() {
+            const addressSelect = document.getElementById('recipientAddressSelect');
+            const selectedAddress = addressSelect.value;
+
+            if (selectedAddress) {
+                addLog('系统', `已选择地址: ${selectedAddress.substring(0, 10)}...`);
+            }
+        }
+
+        // 一级选择变化：更新金额列表
+        async function updateAmountList() {
+            const typeSelect = document.getElementById('amountTypeSelect');
+            const amountSelect = document.getElementById('transferAmountSelect');
+            const customWrapper = document.getElementById('amountCustomWrapper');
+            const selectedType = typeSelect.value;
+
+            // 清空二级选择
+            amountSelect.innerHTML = '<option value="">-- 选择具体金额 --</option>';
+            customWrapper.classList.remove('show');
+            document.getElementById('transferAmount').value = '';
+
+            if (!selectedType) {
+                amountSelect.disabled = true;
+                return;
+            }
+
+            amountSelect.disabled = false;
+
+            if (selectedType === 'custom') {
+                // 自定义金额：显示输入框
+                customWrapper.classList.add('show');
+                amountSelect.classList.add('select-hidden');
+            } else if (selectedType === 'preset') {
+                // 预设比例：从合约获取余额并计算
+                try {
+                    if (!tokenContract || !walletContract) {
+                        addLog('错误', '合约未加载');
+                        return;
+                    }
+
+                    const walletBalance = await tokenContract.balanceOf(walletContract.address);
+                    const balanceFormatted = parseFloat(ethers.utils.formatEther(walletBalance));
+
+                    if (balanceFormatted === 0) {
+                        amountSelect.innerHTML = '<option value="">-- 钱包余额为 0 --</option>';
+                        amountSelect.disabled = true;
+                        addLog('提示', '⚠️ 钱包余额为 0，无法创建交易');
+                        return;
+                    }
+
+                    amountSelect.classList.remove('select-hidden');
+                    const percentages = [25, 50, 75, 100];
+
+                    percentages.forEach(percent => {
+                        const amount = (balanceFormatted * percent / 100).toFixed(2);
+                        const option = document.createElement('option');
+                        option.value = amount;
+                        option.textContent = `${amount} MTK (${percent}%)`;
+                        amountSelect.appendChild(option);
+                    });
+
+                    addLog('系统', `✅ 已加载金额选项 (可用余额: ${balanceFormatted.toFixed(2)} MTK)`);
+                } catch (error) {
+                    console.error('Error loading amount options:', error);
+                    addLog('错误', `加载金额选项失败: ${error.message}`);
+                    amountSelect.innerHTML = '<option value="">-- 加载失败 --</option>';
+                    amountSelect.disabled = true;
+                }
+            }
+        }
+
+        // 二级金额选择变化
+        function handleAmountChange() {
+            const amountSelect = document.getElementById('transferAmountSelect');
+            const selectedAmount = amountSelect.value;
+
+            if (selectedAmount) {
+                addLog('系统', `已选择金额: ${selectedAmount} MTK`);
+            }
+        }
+
+        // ===== 提交交易 =====
+        async function submitTransaction() {
+            try {
+                addLog('调试', '==== 开始提交交易流程 ====');
+
+                if (!walletContract || !tokenContract) {
+                    alert('请先加载合约');
+                    addLog('错误', '合约未加载');
+                    return;
+                }
+
+                addLog('调试', '✓ 合约已加载');
+
+                // 获取选择的地址
+                let recipient = '';
+                const typeSelect = document.getElementById('recipientTypeSelect').value;
+
+                if (typeSelect === 'custom') {
+                    recipient = document.getElementById('recipientAddress').value.trim();
+                } else if (typeSelect) {
+                    recipient = document.getElementById('recipientAddressSelect').value;
+                }
+
+                addLog('调试', `地址类型: ${typeSelect}, 地址值: ${recipient.substring(0, 10)}...`);
+
+                // 获取选择的金额
+                let amount = '';
+                const amountTypeSelect = document.getElementById('amountTypeSelect').value;
+
+                if (amountTypeSelect === 'custom') {
+                    amount = document.getElementById('transferAmount').value;
+                } else if (amountTypeSelect) {
+                    amount = document.getElementById('transferAmountSelect').value;
+                }
+
+                addLog('调试', `金额类型: ${amountTypeSelect}, 金额值: ${amount}`);
+
+                // 验证
+                if (!recipient || !amount) {
+                    alert('请完整填写接收地址和转账金额');
+                    addLog('错误', '地址或金额为空');
+                    return;
+                }
+
+                // 验证地址格式
+                if (!ethers.utils.isAddress(recipient)) {
+                    alert('❌ 无效的以太坊地址格式');
+                    addLog('错误', `无效的地址格式: ${recipient}`);
+                    return;
+                }
+
+                addLog('调试', '✓ 地址格式验证通过');
+
+                // 验证金额
+                const amountNum = parseFloat(amount);
+                if (amountNum <= 0) {
+                    alert('❌ 转账金额必须大于0');
+                    addLog('错误', '金额不大于0');
+                    return;
+                }
+
+                addLog('调试', `✓ 金额验证通过 (${amountNum})`);
+
+                // 检查余额
+                addLog('调试', '正在检查钱包余额...');
+                const walletBalance = await tokenContract.balanceOf(walletContract.address);
+                const walletBalanceFormatted = parseFloat(ethers.utils.formatEther(walletBalance));
+
+                addLog('调试', `钱包余额: ${walletBalanceFormatted}`);
+
+                if (amountNum > walletBalanceFormatted) {
+                    alert(`❌ 余额不足，当前可用: ${walletBalanceFormatted.toFixed(2)} MTK`);
+                    addLog('错误', `余额不足: 需要 ${amountNum}, 可用 ${walletBalanceFormatted}`);
+                    return;
+                }
+
+                addLog('调试', '✓ 余额充足');
+
+                // 所有验证通过，显示确认弹框
+                addLog('调试', '✓ 所有验证通过，显示交易确认弹框');
+                showConfirmationModal(recipient, amount, tokenContract.address, walletContract.address);
+
+            } catch (error) {
+                console.error('Error in submitTransaction:', error);
+                addLog('错误', `提交前验证失败: ${error.message}`);
+                alert('❌ 提交交易失败\n\n错误: ' + error.message);
             }
         }
 
@@ -1336,7 +2634,31 @@ D. 最后方案：
                     return;
                 }
 
-                const txId = document.getElementById('queryTxId').value;
+                const txIdStr = document.getElementById('queryTxId').value.trim();
+
+                // 验证 txId
+                if (!txIdStr || txIdStr === '') {
+                    alert('❌ 请输入交易 ID');
+                    addLog('错误', '交易 ID 为空');
+                    return;
+                }
+
+                const txId = parseInt(txIdStr, 10);
+                if (isNaN(txId) || txId < 0) {
+                    alert('❌ 无效的交易 ID，请输入非负整数');
+                    addLog('错误', `无效的交易 ID: ${txIdStr}`);
+                    return;
+                }
+
+                // 检查交易是否存在
+                const txCount = await walletContract.getTransactionCount();
+                if (txId >= txCount) {
+                    alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
+                    addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
+                    return;
+                }
+
+                addLog('调试', `正在查询交易 #${txId}...`);
 
                 const tx = await walletContract.getTransaction(txId);
                 const isReady = await walletContract.isTransactionReady(txId);
@@ -1362,24 +2684,57 @@ D. 最后方案：
             try {
                 if (!walletContract) {
                     alert('请先加载合约');
+                    addLog('错误', '合约未加载');
                     return;
                 }
 
-                const txId = document.getElementById('actionTxId').value;
+                const txIdStr = document.getElementById('actionTxId').value.trim();
+
+                // 验证 txId
+                if (!txIdStr || txIdStr === '') {
+                    alert('❌ 请输入交易 ID');
+                    addLog('错误', '交易 ID 为空');
+                    return;
+                }
+
+                const txId = parseInt(txIdStr, 10);
+                if (isNaN(txId) || txId < 0) {
+                    alert('❌ 无效的交易 ID，请输入非负整数');
+                    addLog('错误', `无效的交易 ID: ${txIdStr}`);
+                    return;
+                }
+
+                // 检查交易是否存在
+                const txCount = await walletContract.getTransactionCount();
+                if (txId >= txCount) {
+                    alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
+                    addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
+                    return;
+                }
 
                 addLog('确认', `正在确认交易 #${txId}...`);
+                addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
                 const tx = await walletContract.confirmTransaction(txId);
                 addLog('交易', `交易哈希: ${tx.hash}`);
+                addLog('调试', '⏳ 等待交易打包确认...');
 
                 await tx.wait();
-                addLog('成功', `交易 #${txId} 已确认！`);
+                addLog('成功', `✅ 交易 #${txId} 已确认！`);
 
                 await refreshState();
 
             } catch (error) {
-                console.error(error);
+                console.error('confirmTx error:', error);
                 addLog('错误', `确认失败: ${error.message}`);
+                addLog('调试', `错误代码: ${error.code}`);
+
+                // 检查是否是用户拒绝
+                if (error.code === 4001) {
+                    addLog('取消', '❌ 用户拒绝了交易');
+                    alert('❌ 操作已取消\n\n您在 MetaMask 中拒绝了操作。');
+                    return;
+                }
 
                 // 检查是否是钱包锁定错误
                 if (error.code === 4100 || error.code === -32603 || (error.message && (
@@ -1390,8 +2745,19 @@ D. 最后方案：
                 ))) {
                     alert('🔒 操作被拒绝或钱包已锁定\n\n请按照以下步骤：\n1. 点击浏览器右上角的 MetaMask 图标\n2. 输入密码解锁钱包\n3. 重新确认交易');
                     addLog('错误', '钱包被锁定或拒绝签署 - 请解锁 MetaMask');
+                } else if ((error.message && error.message.includes('already confirmed')) ||
+                          (error.data && error.data.message && error.data.message.includes('already confirmed')) ||
+                          (error.reason && error.reason.includes('already confirmed'))) {
+                    handleAlreadyConfirmed(txId);
+                } else if (error.message && error.message.includes('not exist')) {
+                    alert('❌ 交易不存在\n\n请检查交易 ID 是否正确。\n可以在下方"📋 待处理交易列表"中查看所有交易。');
+                    addLog('错误', '指定的交易 ID 不存在');
+                } else if (error.message && error.message.includes('already executed')) {
+                    alert('⚠️ 此交易已被执行\n\n' +
+                          '已执行的交易不能再进行确认操作。');
+                    addLog('警告', '交易已被执行，无法确认');
                 } else {
-                    alert('确认交易失败: ' + error.message);
+                    alert('❌ 确认交易失败\n\n错误: ' + error.message + '\n\n请查看浏览器控制台(F12)查看详细错误信息');
                 }
             }
         }
@@ -1400,24 +2766,57 @@ D. 最后方案：
             try {
                 if (!walletContract) {
                     alert('请先加载合约');
+                    addLog('错误', '合约未加载');
                     return;
                 }
 
-                const txId = document.getElementById('actionTxId').value;
+                const txIdStr = document.getElementById('actionTxId').value.trim();
+
+                // 验证 txId
+                if (!txIdStr || txIdStr === '') {
+                    alert('❌ 请输入交易 ID');
+                    addLog('错误', '交易 ID 为空');
+                    return;
+                }
+
+                const txId = parseInt(txIdStr, 10);
+                if (isNaN(txId) || txId < 0) {
+                    alert('❌ 无效的交易 ID，请输入非负整数');
+                    addLog('错误', `无效的交易 ID: ${txIdStr}`);
+                    return;
+                }
+
+                // 检查交易是否存在
+                const txCount = await walletContract.getTransactionCount();
+                if (txId >= txCount) {
+                    alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
+                    addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
+                    return;
+                }
 
                 addLog('撤销', `正在撤销交易 #${txId} 的确认...`);
+                addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
                 const tx = await walletContract.revokeConfirmation(txId);
                 addLog('交易', `交易哈希: ${tx.hash}`);
+                addLog('调试', '⏳ 等待交易打包确认...');
 
                 await tx.wait();
-                addLog('成功', `交易 #${txId} 的确认已撤销！`);
+                addLog('成功', `✅ 交易 #${txId} 的确认已撤销！`);
 
                 await refreshState();
 
             } catch (error) {
-                console.error(error);
+                console.error('revokeTx error:', error);
                 addLog('错误', `撤销失败: ${error.message}`);
+                addLog('调试', `错误代码: ${error.code}`);
+
+                // 检查是否是用户拒绝
+                if (error.code === 4001) {
+                    addLog('取消', '❌ 用户拒绝了交易');
+                    alert('❌ 操作已取消\n\n您在 MetaMask 中拒绝了操作。');
+                    return;
+                }
 
                 // 检查是否是钱包锁定错误
                 if (error.code === 4100 || error.code === -32603 || (error.message && (
@@ -1428,9 +2827,111 @@ D. 最后方案：
                 ))) {
                     alert('🔒 操作被拒绝或钱包已锁定\n\n请按照以下步骤：\n1. 点击浏览器右上角的 MetaMask 图标\n2. 输入密码解锁钱包\n3. 重新撤销确认');
                     addLog('错误', '钱包被锁定或拒绝签署 - 请解锁 MetaMask');
+                } else if (error.message && error.message.includes('not confirmed')) {
+                    alert('⚠️ 此交易未被您确认\n\n您无法撤销未被您确认的交易。');
+                    addLog('警告', '交易未被当前账户确认');
+                } else if (error.message && error.message.includes('not exist')) {
+                    alert('❌ 交易不存在\n\n请检查交易 ID 是否正确。');
+                    addLog('错误', '指定的交易 ID 不存在');
                 } else {
-                    alert('撤销确认失败: ' + error.message);
+                    alert('❌ 撤销确认失败\n\n错误: ' + error.message + '\n\n请查看浏览器控制台(F12)查看详细错误信息');
                 }
+            }
+        }
+
+        // 处理已经确认过的情况 - 显示动态信息
+        async function handleAlreadyConfirmed(txId) {
+            try {
+                if (!walletContract) {
+                    alert('⚠️ 您已经确认过此交易了\n\n当前账户已对此交易进行过确认，请勿重复确认。');
+                    addLog('警告', '交易已经被当前账户确认');
+                    return;
+                }
+
+                const confirmations = await walletContract.getConfirmations(txId);
+                // 使用缓存的 required 值，避免额外的 RPC 调用
+                const required = cachedRequiredSignatures || (await walletContract.required());
+                if (cachedRequiredSignatures === null) {
+                    cachedRequiredSignatures = required;
+                }
+
+                const currentConfirmCount = confirmations.length;
+                const remainingConfirms = required - currentConfirmCount;
+
+                let errorMessage = `⚠️ 您已经确认过此交易了\n\n`;
+                errorMessage += `━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+                errorMessage += `📊 当前状态：\n`;
+                errorMessage += `  • 已有确认：${currentConfirmCount} 个\n`;
+                errorMessage += `  • 所需确认：${required} 个\n`;
+                errorMessage += `  • 还需确认：${remainingConfirms} 个\n`;
+                errorMessage += `━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+                errorMessage += `💡 提示：\n`;
+                errorMessage += `当前账户已对此交易 #${txId} 进行过确认，无需再次确认。\n\n`;
+
+                if (remainingConfirms > 0) {
+                    errorMessage += `📝 后续步骤：\n`;
+                    errorMessage += `  • 需要 ${remainingConfirms} 个额外的确认\n`;
+                    errorMessage += `  • 请切换到其他所有者账户\n`;
+                    errorMessage += `  • 使用相同的交易 ID：${txId}\n`;
+                    errorMessage += `  • 让他们点击 ✅ 确认交易`;
+                } else {
+                    errorMessage += `✅ 所有确认已收集！\n`;
+                    errorMessage += `  • 请点击 ⚡ 执行交易 按钮完成交易`;
+                }
+
+                alert(errorMessage);
+                addLog('警告', `当前账户已对交易 #${txId} 确认 (${currentConfirmCount}/${required})`);
+
+            } catch (error) {
+                console.error('Error getting transaction info:', error);
+                alert('⚠️ 您已经确认过此交易了\n\n当前账户已对此交易进行过确认，请勿重复确认。');
+                addLog('警告', '交易已经被当前账户确认');
+            }
+        }
+
+        // 处理确认数不足的情况 - 获取动态信息并显示优化的错误提示
+        async function handleConfirmationsInsufficient(txId) {
+            try {
+                if (!walletContract) {
+                    alert('⚠️ 交易确认数不足，无法执行\n\n请让其他所有者也确认此交易，然后重试。');
+                    addLog('警告', '交易确认数不足 - 需要等待其他所有者确认');
+                    return;
+                }
+
+                // 获取交易信息，使用缓存的 required 值
+                const confirmations = await walletContract.getConfirmations(txId);
+                const required = cachedRequiredSignatures || (await walletContract.required());
+                if (cachedRequiredSignatures === null) {
+                    cachedRequiredSignatures = required;
+                }
+
+                const currentConfirmCount = confirmations.length;
+                const remainingConfirms = required - currentConfirmCount;
+
+                let errorMessage = `⚠️ 交易确认数不足，无法执行\n\n`;
+                errorMessage += `━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+                errorMessage += `📊 当前状态：\n`;
+                errorMessage += `  • 已有确认：${currentConfirmCount} 个\n`;
+                errorMessage += `  • 所需确认：${required} 个\n`;
+                errorMessage += `  • 还需确认：${remainingConfirms} 个\n`;
+                errorMessage += `━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+                errorMessage += `📝 解决方案：\n`;
+                errorMessage += `1️⃣ 在 MetaMask 中切换到其他所有者账户\n`;
+                errorMessage += `   （已确认账户：${currentConfirmCount}/${required}）\n\n`;
+                errorMessage += `2️⃣ 返回此页面，重新加载合约\n\n`;
+                errorMessage += `3️⃣ 在"✍️ 确认 & 执行"区域：\n`;
+                errorMessage += `   • 输入交易 ID：${txId}\n`;
+                errorMessage += `   • 点击 ✅ 确认交易\n\n`;
+                errorMessage += `4️⃣ 重复步骤 1-3，直到收集足够签名\n\n`;
+                errorMessage += `5️⃣ 确认数达到 ${required} 个后，点击 ⚡ 执行交易`;
+
+                alert(errorMessage);
+                addLog('警告', `交易确认数不足 (${currentConfirmCount}/${required}) - 需要 ${remainingConfirms} 个额外确认`);
+
+            } catch (error) {
+                console.error('Error getting transaction info:', error);
+                alert('⚠️ 交易确认数不足，无法执行\n\n请让其他所有者也确认此交易，然后重试。');
+                addLog('警告', '交易确认数不足 - 需要等待其他所有者确认');
             }
         }
 
@@ -1438,15 +2939,40 @@ D. 最后方案：
             try {
                 if (!walletContract) {
                     alert('请先加载合约');
+                    addLog('错误', '合约未加载');
                     return;
                 }
 
-                const txId = document.getElementById('actionTxId').value;
+                const txIdStr = document.getElementById('actionTxId').value.trim();
+
+                // 验证 txId
+                if (!txIdStr || txIdStr === '') {
+                    alert('❌ 请输入交易 ID');
+                    addLog('错误', '交易 ID 为空');
+                    return;
+                }
+
+                const txId = parseInt(txIdStr, 10);
+                if (isNaN(txId) || txId < 0) {
+                    alert('❌ 无效的交易 ID，请输入非负整数');
+                    addLog('错误', `无效的交易 ID: ${txIdStr}`);
+                    return;
+                }
+
+                // 检查交易是否存在
+                const txCount = await walletContract.getTransactionCount();
+                if (txId >= txCount) {
+                    alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
+                    addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
+                    return;
+                }
 
                 addLog('执行', `正在执行交易 #${txId}...`);
+                addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
                 const tx = await walletContract.executeTransaction(txId);
                 addLog('交易', `交易哈希: ${tx.hash}`);
+                addLog('调试', '⏳ 等待交易打包确认...');
 
                 await tx.wait();
                 addLog('成功', `✅ 交易 #${txId} 已执行！`);
@@ -1454,8 +2980,16 @@ D. 最后方案：
                 await refreshState();
 
             } catch (error) {
-                console.error(error);
+                console.error('executeTx error:', error);
                 addLog('错误', `执行失败: ${error.message}`);
+                addLog('调试', `错误代码: ${error.code}`);
+
+                // 检查是否是用户拒绝
+                if (error.code === 4001) {
+                    addLog('取消', '❌ 用户拒绝了交易');
+                    alert('❌ 操作已取消\n\n您在 MetaMask 中拒绝了操作。');
+                    return;
+                }
 
                 // 检查是否是钱包锁定错误
                 if (error.code === 4100 || error.code === -32603 || (error.message && (
@@ -1466,8 +3000,25 @@ D. 最后方案：
                 ))) {
                     alert('🔒 操作被拒绝或钱包已锁定\n\n请按照以下步骤：\n1. 点击浏览器右上角的 MetaMask 图标\n2. 输入密码解锁钱包\n3. 重新执行交易');
                     addLog('错误', '钱包被锁定或拒绝签署 - 请解锁 MetaMask');
+                } else if ((error.message && error.message.includes('cannot execute')) ||
+                          (error.data && error.data.message && error.data.message.includes('cannot execute')) ||
+                          (error.reason && error.reason.includes('cannot execute'))) {
+                    // 确认数不足错误 - 获取动态信息
+                    handleConfirmationsInsufficient(txId);
+                } else if ((error.message && error.message.includes('not ready')) ||
+                          (error.data && error.data.message && error.data.message.includes('not ready'))) {
+                    alert('⚠️ 交易未达到执行条件\n\n需要足够的签名才能执行此交易。\n请确保所有必要的所有者都已确认。');
+                    addLog('警告', '交易确认数不足，无法执行');
+                } else if ((error.message && error.message.includes('already executed')) ||
+                          (error.data && error.data.message && error.data.message.includes('already executed'))) {
+                    alert('⚠️ 此交易已经被执行\n\n此交易之前已经被执行过了，请勿重复执行。');
+                    addLog('警告', '交易已经被执行');
+                } else if ((error.message && error.message.includes('not exist')) ||
+                          (error.data && error.data.message && error.data.message.includes('not exist'))) {
+                    alert('❌ 交易不存在\n\n请检查交易 ID 是否正确。\n可以在下方"📋 待处理交易列表"中查看所有交易。');
+                    addLog('错误', '指定的交易 ID 不存在');
                 } else {
-                    alert('执行交易失败: ' + error.message);
+                    alert('❌ 执行交易失败\n\n错误: ' + error.message + '\n\n请查看浏览器控制台(F12)查看详细错误信息');
                 }
             }
         }
@@ -1561,6 +3112,253 @@ D. 最后方案：
             setTimeout(() => {
                 notif.style.display = 'none';
             }, 5000);
+        }
+
+        // ===== 交易确认弹框管理 =====
+
+        // 显示交易确认弹框
+        function showConfirmationModal(recipient, amount, tokenAddr, walletAddr) {
+            pendingTransaction = {
+                recipient: recipient,
+                amount: amount,
+                tokenAddress: tokenAddr,
+                walletAddress: walletAddr
+            };
+
+            // 调试：打印到控制台
+            console.log('showConfirmationModal called with:', {
+                recipient: recipient,
+                amount: amount,
+                tokenAddr: tokenAddr,
+                walletAddr: walletAddr
+            });
+
+            // 更新弹框内容
+            document.getElementById('confirmRecipient').textContent = recipient;
+            document.getElementById('confirmAmount').textContent = `${amount} MTK`;
+            document.getElementById('confirmTokenAddress').textContent = tokenAddr.substring(0, 10) + '...' + tokenAddr.substring(tokenAddr.length - 8);
+            document.getElementById('confirmWalletAddress').textContent = walletAddr.substring(0, 10) + '...' + walletAddr.substring(walletAddr.length - 8);
+
+            // 显示模态框
+            const modal = document.getElementById('confirmationModal');
+            modal.classList.add('show');
+
+            addLog('提示', `📋 交易确认弹框已显示 - 金额: ${amount} MTK`);
+        }
+
+        // 关闭交易确认弹框
+        function closeConfirmationModal() {
+            const modal = document.getElementById('confirmationModal');
+            modal.classList.remove('show');
+            pendingTransaction = {
+                recipient: '',
+                amount: '',
+                tokenAddress: '',
+                walletAddress: ''
+            };
+        }
+
+        // 显示交易结果弹框
+        function showResultModal(txId, txHash, blockNumber, gasUsed) {
+            document.getElementById('resultTxId').textContent = txId;
+            document.getElementById('resultTxHash').textContent = txHash;
+            document.getElementById('resultBlockNumber').textContent = blockNumber;
+            document.getElementById('resultGasUsed').textContent = gasUsed;
+
+            const modal = document.getElementById('resultModal');
+            modal.classList.add('show');
+
+            // 自动重置表单
+            setTimeout(() => {
+                document.getElementById('recipientTypeSelect').value = '';
+                document.getElementById('amountTypeSelect').value = '';
+                document.getElementById('recipientAddressSelect').innerHTML = '<option value="">-- 先选择地址类型 --</option>';
+                document.getElementById('transferAmountSelect').innerHTML = '<option value="">-- 先选择金额类型 --</option>';
+                document.getElementById('recipientAddressSelect').disabled = true;
+                document.getElementById('transferAmountSelect').disabled = true;
+                updateAddressList();
+                updateAmountList();
+            }, 500);
+        }
+
+        // 关闭交易结果弹框
+        function closeResultModal() {
+            const modal = document.getElementById('resultModal');
+            modal.classList.remove('show');
+        }
+
+        // 继续提交交易
+        async function proceedWithTransaction() {
+            try {
+                if (!walletContract || !tokenContract) {
+                    alert('请先加载合约');
+                    addLog('错误', '合约未加载');
+                    return;
+                }
+
+                // 重要：先保存待提交的交易数据，然后再关闭弹框
+                // （因为 closeConfirmationModal 会清空 pendingTransaction）
+                const txData = {
+                    tokenAddress: pendingTransaction.tokenAddress,
+                    recipient: pendingTransaction.recipient,
+                    amount: pendingTransaction.amount
+                };
+
+                // 验证交易数据
+                addLog('调试', '=== 验证待提交交易数据 ===');
+                addLog('调试', `tokenAddress: ${txData.tokenAddress}`);
+                addLog('调试', `recipient: ${txData.recipient}`);
+                addLog('调试', `amount: ${txData.amount}`);
+
+                // 验证地址格式
+                if (!ethers.utils.isAddress(txData.tokenAddress)) {
+                    throw new Error(`无效的代币地址: ${txData.tokenAddress}`);
+                }
+                if (!ethers.utils.isAddress(txData.recipient)) {
+                    throw new Error(`无效的接收地址: ${txData.recipient}`);
+                }
+
+                // 验证金额
+                if (!txData.amount || isNaN(parseFloat(txData.amount))) {
+                    throw new Error(`无效的金额: ${txData.amount}`);
+                }
+
+                addLog('调试', '✓ 所有参数验证通过');
+
+                // 现在关闭弹框
+                closeConfirmationModal();
+
+                addLog('提交', '⏳ 正在提交交易，请在 MetaMask 中确认...');
+                addLog('提交', '🔔 请注意：MetaMask 弹窗可能已弹出，请检查浏览器右上角或点击 MetaMask 图标确认交易！');
+
+                // 暂停自动刷新
+                stopAutoRefresh();
+
+                // 转换金额
+                let amountWei;
+                try {
+                    amountWei = ethers.utils.parseEther(txData.amount);
+                    addLog('调试', `amountWei: ${amountWei.toString()}`);
+                } catch (e) {
+                    throw new Error(`金额转换失败: ${e.message}`);
+                }
+
+                // 准备交易参数
+                const txParams = {
+                    tokenAddress: txData.tokenAddress,
+                    recipient: txData.recipient,
+                    amountWei: amountWei.toString(),
+                    data: "0x"
+                };
+                addLog('调试', `准备提交交易参数: ${JSON.stringify(txParams)}`);
+
+                const tx = await walletContract.submitTransaction(
+                    txData.tokenAddress,
+                    txData.recipient,
+                    amountWei,
+                    "0x"
+                );
+
+                addLog('成功', `✅ 交易已发送！`);
+                addLog('交易', `交易哈希: ${tx.hash}`);
+
+                addLog('调试', '⏳ 等待交易打包确认（这可能需要一些时间）...');
+
+                const receipt = await tx.wait();
+
+                addLog('成功', '✅ 交易已确认！');
+                addLog('交易', `区块号: ${receipt.blockNumber}, Gas 使用: ${receipt.gasUsed}`);
+
+                // 详细调试：记录所有收据日志
+                addLog('调试', `=== 交易收据中的事件日志 (总计: ${receipt.logs.length}) ===`);
+
+                // 从事件日志中提取交易ID
+                let txId = null;
+                for (let logIndex = 0; logIndex < receipt.logs.length; logIndex++) {
+                    try {
+                        const log = receipt.logs[logIndex];
+                        const parsed = walletContract.interface.parseLog(log);
+                        addLog('调试', `Log ${logIndex}: 事件名称 = ${parsed.name}`);
+                        if (parsed && parsed.name === 'SubmitTransaction') {
+                            txId = parsed.args.txId.toString();
+                            addLog('交易', `✅ 成功从事件中提取交易 ID: ${txId}`);
+                            break;
+                        }
+                    } catch (e) {
+                        // 继续尝试下一个日志
+                        addLog('调试', `Log ${logIndex}: 解析失败 - ${e.message}`);
+                    }
+                }
+
+                // 如果没有从事件中获取到txId，则通过查询交易总数来计算
+                if (!txId) {
+                    addLog('警告', '⚠️ 无法从事件日志中提取交易ID，尝试通过交易计数计算...');
+
+                    // 稍微等待一下，确保数据已写入区块链
+                    await new Promise(resolve => setTimeout(resolve, 500));
+
+                    const txCount = await walletContract.getTransactionCount();
+                    txId = (txCount - 1).toString();
+                    addLog('交易', `✅ 通过交易计数计算得到交易 ID: ${txId} (总交易数: ${txCount})`);
+
+                    // 验证计算出的 txId 是否有效
+                    try {
+                        const calculatedTx = await walletContract.getTransaction(parseInt(txId));
+                        addLog('调试', `✓ 验证成功：交易 #${txId} 存在`);
+                    } catch (error) {
+                        addLog('错误', `❌ 验证失败：交易 #${txId} 不存在或无法读取`);
+                    }
+                }
+
+                addLog('调试', '正在刷新钱包状态...');
+                await refreshState();
+
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                await refreshState();
+
+                addLog('成功', '交易完成！已更新钱包状态');
+
+                // 重新启动自动刷新
+                addLog('调试', '▶️ 重新启动自动刷新');
+                startAutoRefresh();
+
+                // 显示成功弹框
+                showResultModal(txId, tx.hash, receipt.blockNumber, receipt.gasUsed.toString());
+
+            } catch (error) {
+                console.error('Complete error object:', error);
+                addLog('错误', `提交失败: ${error.message}`);
+                addLog('调试', `错误代码: ${error.code}, 错误类型: ${error.name}`);
+                addLog('调试', `Stack: ${error.stack}`);
+
+                // 关闭弹框
+                closeConfirmationModal();
+
+                // 重新启动自动刷新
+                if (!refreshInterval) {
+                    startAutoRefresh();
+                }
+
+                // 检查是否是用户拒绝
+                if (error.code === 4001) {
+                    addLog('取消', '❌ 用户在 MetaMask 中拒绝了交易');
+                    alert('❌ 交易已被取消\n\n您在 MetaMask 中拒绝了交易。');
+                    return;
+                }
+
+                // 检查是否是钱包锁定错误
+                if (error.code === 4100 || error.code === -32603 || (error.message && (
+                    error.message.includes('locked') ||
+                    error.message.includes('Unauthorized') ||
+                    error.message.includes('keyring') ||
+                    error.message.toLowerCase().includes('user denied')
+                ))) {
+                    alert('🔒 操作被拒绝或钱包已锁定\n\n请按照以下步骤：\n1. 点击浏览器右上角的 MetaMask 图标\n2. 输入密码解锁钱包\n3. 重新提交交易');
+                    addLog('错误', '钱包被锁定或拒绝签署 - 请解锁 MetaMask');
+                } else {
+                    alert('❌ 提交交易失败\n\n错误: ' + error.message + '\n\n请查看浏览器控制台(F12)查看详细错误信息');
+                }
+            }
         }
     </script>
 </body>
