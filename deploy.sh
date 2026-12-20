@@ -37,6 +37,20 @@ print_header() {
     echo -e "${NC}"
 }
 
+# 清理旧的后台进程
+cleanup_old_processes() {
+    print_info "清理旧的后台进程..."
+
+    # 停止所有旧的 http.server 进程
+    pkill -f "http.server" 2>/dev/null || true
+
+    # 停止所有旧的 Anvil 进程（可选 - 如果要完全重启）
+    # pkill -f "anvil" 2>/dev/null || true
+
+    sleep 1
+    print_success "旧进程已清理"
+}
+
 # 加载环境变量
 load_env() {
     local env_file=".env"
@@ -252,6 +266,19 @@ EOF
     echo "💾 文件位置:"
     echo "  当前部署: deployments/$network/latest.json"
     echo "  历史记录: deployments/$network/history/$timestamp.json"
+}
+
+# 同步部署信息到 .env.deployed（不需要重新部署，只更新配置文件）
+sync_deployment_info() {
+    print_info "正在同步部署信息到 .env.deployed..."
+
+    if [ ! -f "broadcast/DeployMultiSig.s.sol/31337/run-latest.json" ]; then
+        print_error "未找到部署文件：broadcast/DeployMultiSig.s.sol/31337/run-latest.json"
+        return 1
+    fi
+
+    save_deployment_record "local"
+    print_success "部署信息已同步！"
 }
 
 # 部署到本地
@@ -502,6 +529,7 @@ main() {
     case "${1:-local}" in
         "local")
             print_info "模式: 本地部署"
+            cleanup_old_processes
             check_dependencies
             install_dependencies
             compile_contracts
@@ -551,8 +579,12 @@ main() {
             rm -f .anvil.pid
             print_success "清理完成！"
             ;;
+        "sync")
+            print_info "同步部署信息..."
+            sync_deployment_info
+            ;;
         *)
-            echo "用法: $0 [local|sepolia|test|build|clean]"
+            echo "用法: $0 [local|sepolia|test|build|clean|sync]"
             echo ""
             echo "选项:"
             echo "  local   - 完整部署 (智能合约 + 前端服务器 + 自动打开浏览器) (默认)"
@@ -560,6 +592,7 @@ main() {
             echo "  test    - 仅运行测试"
             echo "  build   - 仅编译合约"
             echo "  clean   - 清理项目文件"
+            echo "  sync    - 同步部署信息到 .env.deployed（当合约地址不匹配时使用）"
             exit 1
             ;;
     esac
