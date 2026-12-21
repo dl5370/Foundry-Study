@@ -1,0 +1,80 @@
+@startuml ContractTransfer_Swimlane
+skinparam backgroundColor #FEFEFE
+
+title ContractTransfer 泳道图（一次转账的完整调用链）
+
+|Alice|
+start
+:选择要演示的转账场景;
+
+if (转的是 ETH 吗？) then (是：ETH)
+    if (调用的是接收合约的 payable 函数吗？) then (是：阶段 3)
+        |Alice|
+        :FundSender.depositTo(receiver, amount);
+        |FundSender|
+        :require(address(this).balance >= amount);
+        :receiver.depositETH{value: amount}();
+        |FundReceiver|
+        :require(msg.value > 0);
+        :ethDeposits[FundSender] += amount;
+        :totalETHReceived += amount;
+        :emit Received(FundSender, amount);
+        |FundSender|
+        :emit ETHSent(receiver, amount);
+    else (否：直接转 ETH，阶段 2 / 4)
+        |Alice|
+        :FundSender.sendETH(to, amount);
+        |FundSender|
+        :require(address(this).balance >= amount);
+        :(ok, ) = to.call{value: amount}("");
+        if (ok 为 true 吗？) then (否)
+            |FundSender|
+            :revert "ETH transfer failed";
+            stop
+        endif
+        |FundReceiver|
+        :若 to 是 FundReceiver：\nreceive() 被触发\nethDeposits[FundSender] += amount;
+        |FundSender|
+        :emit ETHSent(to, amount);
+    endif
+else (否：ERC20)
+    if (需要授权划转吗？) then (是：阶段 6)
+        |Alice|
+        :FundSender.depositERC20To(receiver, token, amount);
+        |FundSender|
+        :require(token.balanceOf(this) >= amount);
+        :token.approve(receiver, amount);
+        :receiver.depositERC20(token, amount);
+        |FundReceiver|
+        :token.transferFrom(FundSender, receiver, amount);
+        |MockERC20|
+        :require 余额与 allowance 足够;
+        :allowance -= amount;
+        :balanceOf 双向更新;
+        :emit Transfer;
+        |FundReceiver|
+        :tokenDeposits[token][FundSender] += amount;
+        :emit TokenReceived(token, FundSender, amount);
+        |FundSender|
+        :emit ERC20Sent(token, receiver, amount);
+    else (否：直接 transfer，阶段 5)
+        |Alice|
+        :FundSender.sendERC20(token, to, amount);
+        |FundSender|
+        :require(token.balanceOf(this) >= amount);
+        :token.transfer(to, amount);
+        |MockERC20|
+        :require 余额足够;
+        :balanceOf 双向更新;
+        :emit Transfer;
+        |FundSender|
+        :emit ERC20Sent(token, to, amount);
+    endif
+endif
+
+|Alice|
+:检查事件、余额与记账结果;
+:对应 forge test 中对阶段的断言;
+
+stop
+@enduml

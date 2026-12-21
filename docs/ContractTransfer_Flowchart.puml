@@ -1,0 +1,66 @@
+@startuml ContractTransfer_Flowchart
+skinparam backgroundColor #FEFEFE
+
+title ContractTransfer 程序流程图
+
+start
+
+partition "FundSender.sendETH(to, amount)" {
+    :检查 address(this).balance >= amount ?;
+    if (余额足够？) then (否)
+        :revert "insufficient ETH";
+        stop
+    endif
+    :(ok, ) = to.call{value: amount}("");
+    if (调用成功？) then (否)
+        :revert "ETH transfer failed";
+        stop
+    endif
+    :emit ETHSent(to, amount);
+    :return true;
+}
+
+newpage
+
+start
+
+partition "FundReceiver.depositERC20(token, amount)" {
+    :检查 amount > 0 ?;
+    if (amount > 0？) then (否)
+        :revert "zero amount";
+        stop
+    endif
+    :ok = token.transferFrom(msg.sender, this, amount);
+    if (ok 且余额/授权足够？) then (否)
+        :transferFrom revert / require 失败;
+        stop
+    endif
+    :tokenDeposits[token][msg.sender] += amount;
+    :emit TokenReceived(token, msg.sender, amount);
+}
+
+newpage
+
+start
+
+partition "FundReceiver.withdrawETH(to, amount)" {
+    :检查 msg.sender == owner ?;
+    if (是 owner？) then (否)
+        :revert "not owner";
+        stop
+    endif
+    :检查 address(this).balance >= amount ?;
+    if (余额足够？) then (否)
+        :revert "insufficient ETH";
+        stop
+    endif
+    :(ok, ) = to.call{value: amount}("");
+    if (转账成功？) then (否)
+        :revert "ETH withdraw failed";
+        stop
+    endif
+    :emit Withdrawn(to, amount);
+}
+
+stop
+@enduml

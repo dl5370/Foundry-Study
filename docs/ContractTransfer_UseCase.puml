@@ -1,0 +1,49 @@
+@startuml ContractTransfer_UseCase
+skinparam backgroundColor #FEFEFE
+left to right direction
+
+title ContractTransfer 用例图
+
+actor "普通用户 / EOA\n(Alice)" as EOA
+actor "Owner\n(FundReceiver 部署者)" as Owner
+actor "付款方合约\nFundSender" as Sender
+
+rectangle "合约间转账示例 (ContractTransfer)" {
+    usecase "存入 ETH\ndepositETH()" as UC_DEPOSIT
+    usecase "接收裸转账\nreceive()" as UC_RECEIVE
+    usecase "转出 ETH\nsendETH()" as UC_SEND_ETH
+    usecase "调用合约存款\ndepositTo()" as UC_DEPOSIT_TO
+    usecase "ERC20 直接转账\nsendERC20()" as UC_SEND_TOKEN
+    usecase "approve + 划转 ERC20\ndepositERC20To() / depositERC20()" as UC_PULL_TOKEN
+    usecase "提取 ETH / ERC20\nwithdrawETH() / withdrawERC20()" as UC_WITHDRAW
+    usecase "查询余额与记录\nethDeposits / tokenDeposits" as UC_QUERY
+}
+
+EOA --> UC_DEPOSIT
+EOA --> UC_SEND_ETH
+EOA --> UC_QUERY
+EOA --> UC_PULL_TOKEN
+
+Owner --> UC_WITHDRAW
+Owner --> UC_QUERY
+
+Sender --> UC_SEND_ETH
+Sender --> UC_DEPOSIT_TO
+Sender --> UC_SEND_TOKEN
+Sender --> UC_PULL_TOKEN
+
+UC_DEPOSIT_TO ..> UC_DEPOSIT : <<include>>\n合约调用 payable 函数
+UC_SEND_ETH ..> UC_RECEIVE : <<include>>\n目标为合约时触发 receive()
+UC_PULL_TOKEN ..> UC_QUERY : <<include>>\n记录 tokenDeposits
+
+note right of UC_WITHDRAW
+  仅 Owner 可调用
+  非 Owner 会 revert "not owner"
+end note
+
+note bottom of UC_RECEIVE
+  只有不发数据的 ETH 转账
+  才会进入 receive()
+end note
+
+@enduml

@@ -1,0 +1,118 @@
+@startuml ContractTransfer_Flow
+skinparam backgroundColor #FEFEFE
+skinparam sequence {
+    ArrowColor #333333
+    ActorBorderColor #333333
+    ActorBackgroundColor #DDD
+    ActorFontColor #000
+    ParticipantBorderColor #333333
+    ParticipantBackgroundColor #FFF
+    ParticipantFontColor #000
+}
+
+title Contract-to-Contract Transfer Flow (ETH / ERC20)
+
+actor Alice
+participant FundSender
+participant FundReceiver
+participant MockERC20
+
+== 阶段 1：EOA -> 合约（payable + msg.value） ==
+Alice -> FundReceiver: depositETH{value: 2 ETH}()
+activate FundReceiver
+note right FundReceiver
+  totalETHReceived += 2 ETH
+  ethDeposits[Alice] += 2 ETH
+end note
+FundReceiver --> Alice: emit Received(Alice, 2 ETH)
+deactivate FundReceiver
+
+== 阶段 2：合约 -> EOA（call 转 ETH） ==
+Alice -> FundSender: sendETH(alice, 2 ETH)
+activate FundSender
+FundSender -> Alice: call{value: 2 ETH}("")
+activate Alice
+Alice --> FundSender: ok = true
+deactivate Alice
+FundSender --> Alice: emit ETHSent(alice, 2 ETH)
+deactivate FundSender
+
+== 阶段 3：合约 -> 合约（payable 调用） ==
+Alice -> FundSender: depositTo(receiver, 3 ETH)
+activate FundSender
+FundSender -> FundReceiver: depositETH{value: 3 ETH}()
+activate FundReceiver
+note right FundReceiver
+  msg.sender = FundSender
+  ethDeposits[FundSender] += 3 ETH
+end note
+FundReceiver --> FundSender: emit Received(FundSender, 3 ETH)
+deactivate FundReceiver
+FundSender --> Alice: emit ETHSent(receiver, 3 ETH)
+deactivate FundSender
+
+== 阶段 4：裸转账（receive） ==
+Alice -> FundSender: sendETH(receiver, 1 ETH)
+activate FundSender
+FundSender -> FundReceiver: call{value: 1 ETH}("")
+activate FundReceiver
+note right FundReceiver
+  no data -> receive()
+  ethDeposits[FundSender] += 1 ETH
+end note
+FundReceiver --> FundSender: emit Received(FundSender, 1 ETH)
+deactivate FundReceiver
+FundSender --> Alice: emit ETHSent(receiver, 1 ETH)
+deactivate FundSender
+
+== 阶段 5：ERC20 transfer ==
+Alice -> FundSender: sendERC20(token, receiver, 100 MTK)
+activate FundSender
+FundSender -> MockERC20: transfer(receiver, 100 MTK)
+activate MockERC20
+note right MockERC20
+  balanceOf[FundSender] -= 100
+  balanceOf[FundReceiver] += 100
+end note
+MockERC20 --> FundSender: return true
+deactivate MockERC20
+FundSender --> Alice: emit ERC20Sent(token, receiver, 100 MTK)
+deactivate FundSender
+
+== 阶段 6：ERC20 approve + transferFrom ==
+Alice -> FundSender: depositERC20To(receiver, token, 100 MTK)
+activate FundSender
+FundSender -> MockERC20: approve(receiver, 100 MTK)
+activate MockERC20
+MockERC20 --> FundSender: allowance[FundSender][FundReceiver] = 100
+deactivate MockERC20
+FundSender -> FundReceiver: depositERC20(token, 100 MTK)
+activate FundReceiver
+FundReceiver -> MockERC20: transferFrom(FundSender, receiver, 100 MTK)
+activate MockERC20
+note right MockERC20
+  allowance -= 100 (now 0)
+  balanceOf[FundSender] -= 100
+  balanceOf[FundReceiver] += 100
+end note
+MockERC20 --> FundReceiver: return true
+deactivate MockERC20
+FundReceiver --> FundSender: emit TokenReceived(token, FundSender, 100 MTK)
+deactivate FundReceiver
+FundSender --> Alice: emit ERC20Sent(token, receiver, 100 MTK)
+deactivate FundSender
+
+== 阶段 7：owner 提现（失败场景会 revert 并回滚） ==
+Alice -> FundReceiver: withdrawETH(alice, 1.5 ETH) [owner only]
+activate FundReceiver
+alt msg.sender != owner
+    FundReceiver --> Alice: revert "not owner"
+else 余额不足
+    FundReceiver --> Alice: revert "insufficient ETH"
+else 正常
+    FundReceiver -> Alice: call{value: 1.5 ETH}("")
+    FundReceiver --> Alice: emit Withdrawn(alice, 1.5 ETH)
+end
+deactivate FundReceiver
+
+@enduml
