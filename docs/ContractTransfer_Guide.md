@@ -12,6 +12,11 @@
 | `docs/ContractTransfer_Swimlane.puml` | 泳道图：一次转账在各合约/地址之间的完整流转 |
 | `docs/ContractTransfer_Flowchart.puml` | 程序流程图：关键函数内部的分支与 revert |
 | `docs/ContractTransfer_Flow.puml` | 时序图：每个阶段的消息调用与事件 |
+| `script/DeployContractTransfer.s.sol` | 部署脚本：部署三个合约、给 FundSender 注资、写入 `.env.contracttransfer` |
+| `docs/ContractTransfer_Web3.html` | 交互式前端：结合 MetaMask 逐阶段发起转账，实时展示链上状态 |
+| `verify/frontend/verify_web3_page.cjs` | 独立前端验证脚本：不安装 MetaMask、不导入业务合约源码，用 mock `window.ethereum` 跑完页面全部流程 |
+| `foundry.toml` | 增加 `fs_permissions`，允许部署脚本写入 `.env.contracttransfer` |
+| `.gitignore` | 忽略本地生成的 `.env.contracttransfer` |
 | `docs/ContractTransfer_Guide.md` | 本文档 |
 
 没有修改已有的 `MultiSigWallet`、`MockERC20` 等文件，原有功能不受影响。
@@ -228,7 +233,109 @@ receiver.withdrawERC20(token, alice, 20 ether);
 | `FundReceiver.withdrawETH` | 仅 owner | `to, amount` | 转出 ETH + `Withdrawn` | 非 owner、余额不足 |
 | `FundReceiver.withdrawERC20` | 仅 owner | `token, to, amount` | `transfer` + `TokenWithdrawn` | 非 owner、token 不足 |
 
-## 5. 自测怎么跑
+## 5. 交互式前端（MetaMask）与部署脚本
+
+除了 `forge test`，还可以用浏览器 + MetaMask（小狐狸）手动走一遍阶段 1~7，直观看到每笔交易前后余额和记账的变化。
+
+### 5.1 文件与技术选型
+
+- `script/DeployContractTransfer.s.sol`：一键部署 `MockERC20`、`FundSender`、`FundReceiver`，给 `FundSender` 铸造 1000 MTK 并转入 10 ETH，然后把三个地址写入项目根目录的 `.env.contracttransfer`。
+- `docs/ContractTransfer_Web3.html`：单文件前端，使用原生 HTML/CSS/JavaScript + ethers.js v5（CDN UMD，与 `MultiSigWallet_Web3.html` 保持一致），无构建工具、无框架，AI 和初学者都容易阅读和修改。
+- 前端每个“前后端交互调用点”都写有完整注释和参数说明：
+  - ABI 中每个函数条目注明参数含义、返回值和可能的 revert；
+  - `ensureLocalNetwork` / `connectWallet` 注明 `window.ethereum.request` 的方法名与 params；
+  - `refreshState` 逐个列出 view 调用与对应的状态面板字段；
+  - `sendTx` 说明 `label` 和 `buildTx` 两个参数及完整流程；
+  - 每个 `stage*` 函数注明调用的合约函数、输入框 ID、金额单位转换和失败条件。
+
+### 5.2 启动步骤
+
+```bash
+# 1. 启动本地链（Anvil，默认 RPC http://127.0.0.1:8545，Chain ID 31337）
+./deploy.sh local
+# 如果只想启动 Anvil：
+# anvil --host 127.0.0.1 --port 8545
+
+# 2. 部署 ContractTransfer 三个合约并生成 .env.contracttransfer
+forge script script/DeployContractTransfer.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
+
+# 3. 在项目根目录启动静态服务器（deploy.sh 也会启动，端口 8080）
+python3 -m http.server 8080
+
+# 4. 浏览器打开
+#    http://localhost:8080/docs/ContractTransfer_Web3.html
+```
+
+部署脚本默认使用 Anvil 第 0 个测试账户的私钥（`PRIVATE_KEY` 环境变量可覆盖），所以：
+
+- `FundReceiver.owner()` = 部署账户；
+- 页面“链上状态”里的 owner 应与 MetaMask 当前账户一致，才能执行阶段 7 的提现。
+
+### 5.3 页面怎么用
+
+1. 页面加载后会自动 `fetch('../.env.contracttransfer')` 读取三个合约地址；读取失败也可以手动填写并点击“应用并刷新”。
+2. 点击“连接 MetaMask”：
+   - 自动检查/切换网络到 Chain ID 31337（不存在时调用 `wallet_addEthereumChain` 添加 `http://127.0.0.1:8545`）；
+   - 请求账户授权，得到 `signer`；
+   - 把当前账户自动回填到阶段 2 / 5 / 7 和 mint 的接收地址输入框。
+3. 按卡片顺序依次点击按钮（阶段 1~7 + 测试代币工具），每次交易都会：
+   - 弹出 MetaMask 确认框；
+   - 在“操作日志”里显示交易哈希、区块号、gasUsed；
+   - 自动刷新“链上状态”面板（合约余额、`ethDeposits`、`tokenDeposits`、`totalETHReceived`、授权额度等）。
+4. 未连接 MetaMask 时页面仍可用只读 RPC 查看链上状态。
+
+### 5.4 页面与合约的调用对照
+
+| 页面卡片 | 按钮 | 前端调用 | 对应合约函数与参数 |
+| --- | --- | --- | --- |
+| 阶段 1 | depositETH | `receiverContract(s).depositETH({ value: amount })` | `FundReceiver.depositETH()`，`msg.value = s1Amount` |
+| 阶段 2 | sendETH | `senderContract(s).sendETH(to, amount)` | `FundSender.sendETH(s2To, s2Amount)` |
+| 阶段 3 | depositTo | `senderContract(s).depositTo(config.receiver, amount)` | `FundSender.depositTo(FundReceiver, s3Amount)` |
+| 阶段 4 | sendETH → receiver | `senderContract(s).sendETH(config.receiver, amount)` | `FundSender.sendETH(FundReceiver, s4Amount)`（空 calldata 触发 `receive()`） |
+| 阶段 5 | sendERC20 | `senderContract(s).sendERC20(config.token, to, amount)` | `FundSender.sendERC20(MockERC20, s5To, s5Amount)` |
+| 阶段 6 | 合约 depositERC20To | `senderContract(s).depositERC20To(config.receiver, config.token, amount)` | `FundSender.depositERC20To(FundReceiver, MockERC20, s6Amount)` |
+| 阶段 6 | EOA approve | `tokenContract(s).approve(config.receiver, amount)` | `MockERC20.approve(FundReceiver, s6Amount)` |
+| 阶段 6 | EOA depositERC20 | `receiverContract(s).depositERC20(config.token, amount)` | `FundReceiver.depositERC20(MockERC20, s6Amount)` |
+| 阶段 7 | withdrawETH | `receiverContract(s).withdrawETH(to, amount)` | `FundReceiver.withdrawETH(s7To, s7EthAmount)` |
+| 阶段 7 | withdrawERC20 | `receiverContract(s).withdrawERC20(config.token, to, amount)` | `FundReceiver.withdrawERC20(MockERC20, s7To, s7TokenAmount)` |
+| 测试代币工具 | mint | `tokenContract(s).mint(to, amount)` | `MockERC20.mint(mintTo, mintAmount)` |
+
+### 5.5 本地开发账户（MetaMask 相关提示）
+
+- MetaMask 的登录密码只用于本地加密解锁，忘记密码只能用助记词重置钱包；如果密码和助记词都丢失，旧钱包无法找回。
+- 本地开发可以直接在 MetaMask 里“导入账户”使用 Anvil 的公开测试私钥（例如第 0 个账户 `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80`），这是测试链专用账户，不要用于存放真实资产。
+- 导入后请把 MetaMask 网络切到 `http://127.0.0.1:8545`（Chain ID 31337），页面会自动完成切换。
+
+### 5.6 无 MetaMask 的自动化验证（verify/frontend/verify_web3_page.cjs）
+
+即使不安装、不登录 MetaMask，也可以用独立脚本验证前端页面。脚本与业务合约代码解耦：不 `import`/`require` 任何 `src/*.sol` 或测试合约，只做三件事：
+
+1. 读取 `docs/ContractTransfer_Web3.html` 与 `.env.contracttransfer`；
+2. 读取 `out/` 下的编译产物 ABI 做静态比对；
+3. 通过 JSON-RPC 与本地 Anvil（`http://127.0.0.1:8545`）交互。
+
+验证范围：
+
+- **静态检查**：内联脚本语法、所有 `onclick` 绑定函数存在、所有 `getElementById` 的 id 存在、页面 ABI 与编译产物 ABI 的名称/参数/可变性一致、ethers CDN 已引入；
+- **只读流程**：自动读取配置、网络徽标为 `本地链 31337`、`refreshState` 填充状态面板并与链上数据一致；
+- **连接流程（mock `window.ethereum`）**：未连接时提示、`wallet_switchEthereumChain` 切链、4902 时 `wallet_addEthereumChain`、连接后回填输入框；
+- **阶段 1~7 + mint 全流程**：真实发交易到 Anvil，用独立 provider 断言余额、记账、授权额度等链上状态；
+- **失败路径**：0 金额、非法地址、余额不足、未 approve、非 owner、提现余额不足。
+
+用法（前置条件：Anvil 运行在 8545、已执行部署脚本、已执行 `forge build`）：
+
+```bash
+# 首次需要准备 ethers v5（脚本通过 ETHERS_PATH 或 /tmp/ethers-verify 查找）
+mkdir -p /tmp/ethers-verify && cd /tmp/ethers-verify && npm init -y && npm install ethers@5
+# 或：ETHERS_PATH=/path/to/node_modules/ethers node verify/frontend/verify_web3_page.cjs
+
+# 在项目根目录运行
+node verify/frontend/verify_web3_page.cjs
+```
+
+所有断言基于差值（相对运行前状态），因此脚本可以**重复执行**，无需每次重启 Anvil 或重新部署；当前共 80 项检查。
+
+## 6. 自测怎么跑
 
 ```bash
 # 只跑本合约的测试（含 fuzz）
@@ -246,7 +353,7 @@ forge fmt --check
 - `testStage1_*` ~ `testStage7_*`：每个阶段的正常路径 + 失败路径；
 - `testFuzz_*`：随机金额的不变量验证。
 
-## 6. 如何渲染 PlantUML 图
+## 7. 如何渲染 PlantUML 图
 
 用 VS Code 的 PlantUML 插件预览 `.puml` 文件，或命令行：
 
@@ -257,7 +364,7 @@ plantuml -tsvg docs/ContractTransfer_Flowchart.puml
 plantuml -tsvg docs/ContractTransfer_Flow.puml
 ```
 
-## 7. 学习建议（逐步）
+## 8. 学习建议（逐步）
 
 1. 先只看阶段 1 的函数和 `testStage1_*`，理解 `payable`、`msg.value`、`msg.sender`；
 2. 再看阶段 2，理解 `call{value: x}("")` 和为什么必须检查返回值；

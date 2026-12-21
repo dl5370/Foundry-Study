@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ContractTransfer · 合约间转账交互演示</title>
+    <!-- ethers.js v5（与 MultiSigWallet_Web3.html 保持一致，AI 友好、无需构建工具） -->
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            color: #eaeaea;
+            min-height: 100vh;
+            padding: 24px;
+        }
+        .container { max-width: 1180px; margin: 0 auto; }
+        header { text-align: center; margin-bottom: 24px; }
+        header h1 { font-size: 28px; margin-bottom: 8px; }
+        header p { color: #9fb3c8; font-size: 14px; }
+        .card {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 12px;
+            padding: 18px;
+            margin-bottom: 18px;
+        }
+        .card h2 { font-size: 17px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+        .card h2 .tag { font-size: 12px; background: #2d6cdf; padding: 2px 8px; border-radius: 10px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+        .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+        .row label { font-size: 13px; color: #9fb3c8; min-width: 84px; }
+        input {
+            flex: 1;
+            min-width: 140px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            color: #fff;
+            padding: 9px 10px;
+            font-size: 13px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+        input:focus { outline: none; border-color: #2d6cdf; }
+        button {
+            background: linear-gradient(135deg, #2d6cdf, #1b4fa8);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 10px 16px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: opacity 0.15s;
+        }
+        button:hover { opacity: 0.85; }
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+        button.secondary { background: linear-gradient(135deg, #4b5563, #374151); }
+        button.success { background: linear-gradient(135deg, #16a34a, #15803d); }
+        button.warn { background: linear-gradient(135deg, #d97706, #b45309); }
+        .badge { display: inline-block; padding: 3px 10px; border-radius: 10px; font-size: 12px; }
+        .badge.ok { background: rgba(22, 163, 74, 0.25); color: #4ade80; }
+        .badge.bad { background: rgba(220, 38, 38, 0.25); color: #f87171; }
+        .badge.warn { background: rgba(217, 119, 6, 0.25); color: #fbbf24; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+        .state-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+        .state-item { background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 10px 12px; }
+        .state-item .k { font-size: 12px; color: #9fb3c8; margin-bottom: 4px; }
+        .state-item .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; word-break: break-all; }
+        #log {
+            background: rgba(0, 0, 0, 0.35);
+            border-radius: 8px;
+            padding: 12px;
+            height: 220px;
+            overflow-y: auto;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 12px;
+            line-height: 1.7;
+        }
+        .log-info { color: #93c5fd; }
+        .log-ok { color: #4ade80; }
+        .log-err { color: #f87171; }
+        .hint { font-size: 12px; color: #8aa0b8; margin-top: 6px; line-height: 1.6; }
+        a { color: #93c5fd; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>ContractTransfer · 合约间转账交互演示</h1>
+        <p>结合 MetaMask 体验阶段 1~7：EOA 入金 → 合约转 ETH → 合约调用合约 → ERC20 transfer / approve + transferFrom → owner 提现</p>
+    </header>
+
+    <!-- 钱包连接 -->
+    <div class="card">
+        <h2>🦊 MetaMask 钱包</h2>
+        <div class="row">
+            <button id="connectBtn" onclick="connectWallet()">连接 MetaMask</button>
+            <button class="secondary" onclick="refreshState()">刷新链上状态</button>
+            <span id="walletStatus" class="badge bad">未连接</span>
+            <span id="networkStatus" class="badge warn">未知网络</span>
+        </div>
+        <div class="row">
+            <span class="mono">当前账户：<span id="accountText">-</span></span>
+        </div>
+        <div class="row">
+            <span class="mono">账户 ETH：<span id="accountEth">-</span></span>
+            <span class="mono">账户 MTK：<span id="accountToken">-</span></span>
+        </div>
+        <p class="hint">本地链需要 MetaMask 连接 Anvil（Chain ID 31337，RPC http://127.0.0.1:8545）。点击“连接 MetaMask”会自动尝试切换/添加网络。</p>
+    </div>
+
+    <!-- 合约地址配置 -->
+    <div class="card">
+        <h2>📇 合约地址配置</h2>
+        <div class="row">
+            <label>FundSender</label>
+            <input id="senderAddress" placeholder="0x...">
+        </div>
+        <div class="row">
+            <label>FundReceiver</label>
+            <input id="receiverAddress" placeholder="0x...">
+        </div>
+        <div class="row">
+            <label>MockERC20</label>
+            <input id="tokenAddress" placeholder="0x...">
+        </div>
+        <div class="row">
+            <button class="secondary" onclick="applyConfig()">应用并刷新</button>
+            <button class="secondary" onclick="loadConfigFromFile()">重新读取 .env.contracttransfer</button>
+        </div>
+        <p class="hint">部署脚本 <code>script/DeployContractTransfer.s.sol</code> 会把地址写入 <code>.env.contracttransfer</code>，页面会自动读取；也可以手动填写。</p>
+    </div>
+
+    <!-- 链上状态 -->
+    <div class="card">
+        <h2>📊 链上状态</h2>
+        <div class="state-grid" id="stateGrid">
+            <div class="state-item"><div class="k">FundReceiver owner</div><div class="v" id="stOwner">-</div></div>
+            <div class="state-item"><div class="k">FundSender ETH 余额</div><div class="v" id="stSenderEth">-</div></div>
+            <div class="state-item"><div class="k">FundSender MTK 余额</div><div class="v" id="stSenderToken">-</div></div>
+            <div class="state-item"><div class="k">FundReceiver ETH 余额</div><div class="v" id="stReceiverEth">-</div></div>
+            <div class="state-item"><div class="k">FundReceiver MTK 余额</div><div class="v" id="stReceiverToken">-</div></div>
+            <div class="state-item"><div class="k">totalETHReceived</div><div class="v" id="stTotalEth">-</div></div>
+            <div class="state-item"><div class="k">当前账户 ethDeposits</div><div class="v" id="stMyEthDeposit">-</div></div>
+            <div class="state-item"><div class="k">FundSender 合约 tokenDeposits</div><div class="v" id="stSenderTokenDeposit">-</div></div>
+            <div class="state-item"><div class="k">当前账户 tokenDeposits</div><div class="v" id="stMyTokenDeposit">-</div></div>
+            <div class="state-item"><div class="k">FundSender → FundReceiver 授权额度</div><div class="v" id="stAllowance">-</div></div>
+        </div>
+    </div>
+
+    <!-- 阶段操作 -->
+    <div class="grid">
+        <div class="card">
+            <h2><span class="tag">阶段 1</span> EOA 存入 ETH</h2>
+            <p class="hint">调用 <code>FundReceiver.depositETH{value}</code>，msg.sender 是当前钱包账户。</p>
+            <div class="row"><label>金额 (ETH)</label><input id="s1Amount" value="0.1"></div>
+            <button class="success" onclick="stage1DepositEth()">depositETH</button>
+        </div>
+
+        <div class="card">
+            <h2><span class="tag">阶段 2</span> 合约转出 ETH</h2>
+            <p class="hint">调用 <code>FundSender.sendETH(to, amount)</code>，内部用 <code>call{value}</code> 转账。</p>
+            <div class="row"><label>接收地址</label><input id="s2To" placeholder="0x..."></div>
+            <div class="row"><label>金额 (ETH)</label><input id="s2Amount" value="0.1"></div>
+            <button class="success" onclick="stage2SendEth()">sendETH</button>
+        </div>
+
+        <div class="card">
+            <h2><span class="tag">阶段 3</span> 合约调用合约存款</h2>
+            <p class="hint">调用 <code>FundSender.depositTo(receiver, amount)</code>，receiver 记录的 msg.sender 是 FundSender。</p>
+            <div class="row"><label>金额 (ETH)</label><input id="s3Amount" value="0.2"></div>
+            <button class="success" onclick="stage3DepositTo()">depositTo</button>
+        </div>
+
+        <div class="card">
+            <h2><span class="tag">阶段 4</span> 裸转账触发 receive()</h2>
+            <p class="hint"><code>sendETH</code> 转给 FundReceiver 时 calldata 为空，会进入 <code>receive()</code> 并记账。</p>
+            <div class="row"><label>金额 (ETH)</label><input id="s4Amount" value="0.05"></div>
+            <button class="success" onclick="stage4BareTransfer()">sendETH → receiver</button>
+        </div>
+
+        <div class="card">
+            <h2><span class="tag">阶段 5</span> ERC20 transfer</h2>
+            <p class="hint">调用 <code>FundSender.sendERC20(token, to, amount)</code>。</p>
+            <div class="row"><label>接收地址</label><input id="s5To" placeholder="0x..."></div>
+            <div class="row"><label>金额 (MTK)</label><input id="s5Amount" value="10"></div>
+            <button class="success" onclick="stage5SendErc20()">sendERC20</button>
+        </div>
+
+        <div class="card">
+            <h2><span class="tag">阶段 6</span> ERC20 授权划转</h2>
+            <p class="hint">合约路径：<code>depositERC20To</code>（approve + transferFrom）。EOA 路径：先 approve 再 depositERC20。</p>
+            <div class="row"><label>金额 (MTK)</label><input id="s6Amount" value="10"></div>
+            <div class="row">
+                <button class="success" onclick="stage6ContractPull()">合约 depositERC20To</button>
+                <button class="warn" onclick="stage6EoaApprove()">EOA approve</button>
+                <button class="warn" onclick="stage6EoaDeposit()">EOA depositERC20</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2><span class="tag">阶段 7</span> Owner 提现</h2>
+            <p class="hint">仅 FundReceiver 的 owner 可调用，其他账户会 revert "not owner"。</p>
+            <div class="row"><label>接收地址</label><input id="s7To" placeholder="0x..."></div>
+            <div class="row"><label>ETH 数量</label><input id="s7EthAmount" value="0.05"></div>
+            <div class="row">
+                <button class="success" onclick="stage7WithdrawEth()">withdrawETH</button>
+            </div>
+            <div class="row"><label>MTK 数量</label><input id="s7TokenAmount" value="5"></div>
+            <div class="row">
+                <button class="success" onclick="stage7WithdrawErc20()">withdrawERC20</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>🪙 测试代币工具</h2>
+            <p class="hint"><code>MockERC20.mint(to, amount)</code> 无权限限制，方便本地测试时补充余额。</p>
+            <div class="row"><label>接收地址</label><input id="mintTo" placeholder="0x..."></div>
+            <div class="row"><label>数量 (MTK)</label><input id="mintAmount" value="100"></div>
+            <button class="secondary" onclick="mintToken()">mint</button>
+        </div>
+    </div>
+
+    <!-- 操作日志 -->
+    <div class="card">
+        <h2>📝 操作日志</h2>
+        <div id="log"></div>
+    </div>
+</div>
+
+<script>
+    // ==================== 常量与 ABI ====================
+    //
+    // 前后端交互分为两类：
+    //   1) 只读 RPC（readProvider，直连 Anvil，不需要 MetaMask）——调用 view 函数读取链上状态；
+    //   2) 写交易（signer，MetaMask 签名）——调用合约的非 view 函数，由用户确认后上链。
+    // 下面每个 ABI 条目都对应 src/ContractTransfer.sol / src/MockERC20.sol 中的同名函数，
+    // 参数顺序必须与合约定义严格一致。
+
+    // Anvil 默认 RPC 地址（deploy.sh 启动的本地链）与链 ID
+    const RPC_URL = 'http://127.0.0.1:8545';
+    const LOCAL_CHAIN_ID = 31337;         // 十进制，用于 getNetwork() 返回的 chainId 比较
+    const LOCAL_CHAIN_ID_HEX = '0x7a69';  // 十六进制，MetaMask 的 wallet_* 方法要求该格式
+
+    // ethers v5 支持的人类可读 ABI，便于阅读和 AI 修改
+    // FundSender（src/ContractTransfer.sol）
+    const SENDER_ABI = [
+        // to：ETH 接收地址（任意地址或合约）；amount：转账金额，单位 wei（前端用 parseEther 转换）
+        // 返回 bool：成功为 true；余额不足 revert "insufficient ETH"，目标拒收 revert "ETH transfer failed"
+        'function sendETH(address to, uint256 amount) returns (bool)',
+        // receiver：FundReceiver 合约地址；amount：存入的 ETH 金额（wei）
+        // 内部调用 receiver.depositETH{value: amount}()，msg.sender 记录为 FundSender
+        'function depositTo(address receiver, uint256 amount)',
+        // token：ERC20 合约地址；to：代币接收地址；amount：代币数量（最小单位 wei）
+        // 返回 bool：成功为 true；余额不足 revert "insufficient token"，转账失败 revert "ERC20 transfer failed"
+        'function sendERC20(address token, address to, uint256 amount) returns (bool)',
+        // receiver：FundReceiver 合约地址；token：ERC20 合约地址；amount：代币数量
+        // 内部先 token.approve(receiver, amount)，再 receiver.depositERC20(token, amount)
+        'function depositERC20To(address receiver, address token, uint256 amount)',
+        // 只读：返回 FundSender 合约当前 ETH 余额（wei）
+        'function ethBalance() view returns (uint256)'
+    ];
+
+    // FundReceiver（src/ContractTransfer.sol）
+    const RECEIVER_ABI = [
+        // 无参数；payable，msg.value 为存入的 ETH 金额（wei），必须 > 0，否则 revert "zero value"
+        // 记账到 ethDeposits[msg.sender] 与 totalETHReceived，并发出 Received 事件
+        'function depositETH() payable',
+        // token：ERC20 合约地址；amount：划转数量（最小单位）
+        // 调用方需先 token.approve(FundReceiver, amount)，否则 revert "not allowed"；amount 为 0 revert "zero amount"
+        'function depositERC20(address token, uint256 amount)',
+        // to：ETH 接收地址；amount：提现金额（wei）
+        // 仅 owner 可调用（否则 revert "not owner"）；余额不足 revert "insufficient ETH"
+        'function withdrawETH(address to, uint256 amount)',
+        // token：ERC20 合约地址；to：代币接收地址；amount：提现数量
+        // 仅 owner 可调用；token 不足时由 MockERC20 revert "insufficient balance"
+        'function withdrawERC20(address token, address to, uint256 amount)',
+        // 只读：from 地址累计存入的 ETH 金额（wei）
+        'function ethDeposits(address from) view returns (uint256)',
+        // 只读：token 代币下 from 地址累计存入的数量（最小单位）
+        'function tokenDeposits(address token, address from) view returns (uint256)',
+        // 只读：合约累计收到的 ETH 总额（wei）
+        'function totalETHReceived() view returns (uint256)',
+        // 只读：FundReceiver 的 owner 地址（部署者）
+        'function owner() view returns (address)',
+        // 只读：FundReceiver 合约当前 ETH 余额（wei）
+        'function ethBalance() view returns (uint256)'
+    ];
+
+    // MockERC20（src/MockERC20.sol）
+    const ERC20_ABI = [
+        // 只读：account 地址的代币余额（最小单位）
+        'function balanceOf(address account) view returns (uint256)',
+        // 只读：owner 授权给 spender 的剩余额度（最小单位）
+        'function allowance(address owner, address spender) view returns (uint256)',
+        // spender：被授权地址（这里为 FundReceiver）；amount：授权额度
+        // 返回 bool：成功为 true；发出 Approval 事件
+        'function approve(address spender, uint256 amount) returns (bool)',
+        // to：接收地址；amount：铸造数量；测试代币无权限限制
+        'function mint(address to, uint256 amount)'
+    ];
+
+    // ==================== 全局状态 ====================
+
+    // 三个合约地址（Checksum 格式）：sender = FundSender，receiver = FundReceiver，token = MockERC20
+    const config = { sender: '', receiver: '', token: '' };
+    // 只读 Provider：直接连 Anvil RPC，用于 view 查询和余额读取，不依赖 MetaMask
+    let readProvider = new ethers.providers.JsonRpcProvider(RPC_URL);
+    let provider = null;   // MetaMask Web3Provider（连接后才有），用于获取 signer
+    let signer = null;     // 当前账户的签名者，所有写交易都通过它发出
+    let account = null;    // 当前 MetaMask 选中的账户地址（Checksum 格式）
+
+    // ==================== 工具函数 ====================
+
+    /**
+     * 向页面底部日志面板追加一行。
+     * @param {string} message 日志文本
+     * @param {'info'|'ok'|'err'} [type='info'] 日志类型，决定颜色（info 蓝 / ok 绿 / err 红）
+     */
+    function log(message, type) {
+        const box = document.getElementById('log');
+        const line = document.createElement('div');
+        line.className = 'log-' + (type || 'info');
+        const time = new Date().toLocaleTimeString();
+        line.textContent = '[' + time + '] ' + message;
+        box.appendChild(line);
+        box.scrollTop = box.scrollHeight;
+    }
+
+    /**
+     * 缩短地址用于日志展示。
+     * @param {string} addr 完整地址
+     * @returns {string} 形如 0x1234...abcd；空值返回 '-'
+     */
+    function short(addr) {
+        if (!addr) return '-';
+        return addr.slice(0, 6) + '...' + addr.slice(-4);
+    }
+
+    /**
+     * 把 wei 格式化为 ETH 字符串。
+     * @param {ethers.BigNumber|string} value wei 数值
+     * @returns {string} 形如 "0.1 ETH"
+     */
+    function fmtEther(value) {
+        try {
+            return ethers.utils.formatEther(value) + ' ETH';
+        } catch (e) {
+            return String(value);
+        }
+    }
+
+    /**
+     * 把代币最小单位格式化为 MTK 字符串（MockERC20 默认 18 位小数）。
+     * @param {ethers.BigNumber|string} value 最小单位数值
+     * @returns {string} 形如 "10.0 MTK"
+     */
+    function fmtToken(value) {
+        try {
+            return ethers.utils.formatEther(value) + ' MTK';
+        } catch (e) {
+            return String(value);
+        }
+    }
+
+    /**
+     * 提取 ethers / MetaMask 报错的可读信息（revert reason 优先）。
+     * @param {any} err 捕获到的异常对象
+     * @returns {string} 可读错误文本
+     */
+    function fmtError(err) {
+        return (err && (err.reason || (err.error && err.error.message) || (err.data && err.data.message) || err.message)) || String(err);
+    }
+
+    /**
+     * 校验地址格式（含 Checksum 校验）。
+     * @param {string} addr 待校验地址
+     * @returns {boolean}
+     */
+    function isValidAddress(addr) {
+        try {
+            return ethers.utils.isAddress(addr);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * 返回当前可用的合约调用者：已连接 MetaMask 时优先用 signer（可发交易），否则退回 readProvider（只读）。
+     * @returns {ethers.Signer|ethers.providers.JsonRpcProvider}
+     */
+    function currentRunner() {
+        return signer || readProvider;
+    }
+
+    /**
+     * 创建 FundSender 合约实例。
+     * @param {ethers.Signer|ethers.providers.JsonRpcProvider} [runner] 指定调用者；缺省用 currentRunner()
+     * @returns {ethers.Contract}
+     */
+    function senderContract(runner) {
+        return new ethers.Contract(config.sender, SENDER_ABI, runner || currentRunner());
+    }
+
+    /**
+     * 创建 FundReceiver 合约实例。
+     * @param {ethers.Signer|ethers.providers.JsonRpcProvider} [runner] 指定调用者；缺省用 currentRunner()
+     * @returns {ethers.Contract}
+     */
+    function receiverContract(runner) {
+        return new ethers.Contract(config.receiver, RECEIVER_ABI, runner || currentRunner());
+    }
+
+    /**
+     * 创建 MockERC20 合约实例。
+     * @param {ethers.Signer|ethers.providers.JsonRpcProvider} [runner] 指定调用者；缺省用 currentRunner()
+     * @returns {ethers.Contract}
+     */
+    function tokenContract(runner) {
+        return new ethers.Contract(config.token, ERC20_ABI, runner || currentRunner());
+    }
+
+    // ==================== 配置加载 ====================
+
+    /**
+     * 从三个地址输入框读取并校验合约地址，写入全局 config。
+     * 输入框：senderAddress → config.sender，receiverAddress → config.receiver，tokenAddress → config.token。
+     * 空值允许（表示未配置）；非空时必须是合法地址，否则 alert 并返回 false。
+     * @returns {boolean} true = 校验通过且 config 已更新
+     */
+    function readConfigInputs() {
+        const sender = document.getElementById('senderAddress').value.trim();
+        const receiver = document.getElementById('receiverAddress').value.trim();
+        const token = document.getElementById('tokenAddress').value.trim();
+        if (sender && !isValidAddress(sender)) { alert('FundSender 地址格式无效'); return false; }
+        if (receiver && !isValidAddress(receiver)) { alert('FundReceiver 地址格式无效'); return false; }
+        if (token && !isValidAddress(token)) { alert('MockERC20 地址格式无效'); return false; }
+        config.sender = sender ? ethers.utils.getAddress(sender) : '';
+        config.receiver = receiver ? ethers.utils.getAddress(receiver) : '';
+        config.token = token ? ethers.utils.getAddress(token) : '';
+        return true;
+    }
+
+    /**
+     * “应用并刷新”按钮：读取输入框 → 更新 config → 日志提示 → 刷新链上状态。
+     * 无参数；副作用：修改 config 并触发 refreshState()。
+     */
+    function applyConfig() {
+        if (!readConfigInputs()) return;
+        log('已应用合约地址：sender=' + short(config.sender) + ' receiver=' + short(config.receiver) + ' token=' + short(config.token));
+        refreshState();
+    }
+
+    /**
+     * 通过浏览器 HTTP 读取部署脚本生成的配置文件并填充地址输入框。
+     * 请求地址：../.env.contracttransfer（相对于 docs/ 页面，即项目根目录下的文件）。
+     * 文件格式（由 script/DeployContractTransfer.s.sol 写入）：
+     *   CONTRACT_TRANSFER_TOKEN=0x...      → config.token
+     *   CONTRACT_TRANSFER_SENDER=0x...     → config.sender
+     *   CONTRACT_TRANSFER_RECEIVER=0x...   → config.receiver
+     * 读取失败只记录日志，不阻塞页面（仍可手动填写地址）。
+     * @returns {Promise<void>}
+     */
+    async function loadConfigFromFile() {
+        try {
+            const response = await fetch('../.env.contracttransfer');
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const text = await response.text();
+            for (const line of text.split('\n')) {
+                if (line.startsWith('CONTRACT_TRANSFER_TOKEN=')) config.token = line.split('=')[1].trim();
+                if (line.startsWith('CONTRACT_TRANSFER_SENDER=')) config.sender = line.split('=')[1].trim();
+                if (line.startsWith('CONTRACT_TRANSFER_RECEIVER=')) config.receiver = line.split('=')[1].trim();
+            }
+            document.getElementById('senderAddress').value = config.sender;
+            document.getElementById('receiverAddress').value = config.receiver;
+            document.getElementById('tokenAddress').value = config.token;
+            log('✅ 已从 .env.contracttransfer 读取合约地址', 'ok');
+        } catch (e) {
+            log('⚠️ 无法读取 .env.contracttransfer（可手动填写地址）：' + e.message, 'err');
+        }
+        await refreshState();
+    }
+
+    // ==================== MetaMask 连接 ====================
+
+    /**
+     * 确保 MetaMask 当前网络是本地 Anvil（Chain ID 31337）。
+     * 交互点（window.ethereum.request）：
+     *   - eth_chainId：无参数，返回十六进制 chainId；
+     *   - wallet_switchEthereumChain：params = [{ chainId: '0x7a69' }]，请求切换网络；
+     *   - wallet_addEthereumChain：仅在切换报 4902（网络不存在）时调用，
+     *     params = [{ chainId: '0x7a69', chainName: 'Anvil Localhost',
+     *                 nativeCurrency: { name:'ETH', symbol:'ETH', decimals:18 },
+     *                 rpcUrls: ['http://127.0.0.1:8545'] }]。
+     * @returns {Promise<void>} 已在 31337 或切换成功时 resolve；用户拒绝则 reject
+     */
+    async function ensureLocalNetwork() {
+        const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+        if (parseInt(chainId, 16) === LOCAL_CHAIN_ID) return;
+        try {
+            await window.ethereum.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: LOCAL_CHAIN_ID_HEX }]
+            });
+        } catch (err) {
+            // 4902：MetaMask 还没有这个网络，添加后再切换
+            if (err.code === 4902 || (err.data && err.data.originalError && err.data.originalError.code === 4902)) {
+                await window.ethereum.request({
+                    method: 'wallet_addEthereumChain',
+                    params: [{
+                        chainId: LOCAL_CHAIN_ID_HEX,
+                        chainName: 'Anvil Localhost',
+                        nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
+                        rpcUrls: [RPC_URL]
+                    }]
+                });
+            } else {
+                throw err;
+            }
+        }
+    }
+
+    /**
+     * “连接 MetaMask”按钮：切换本地网络 → 请求账户授权 → 建立 signer → 回填常用输入框 → 刷新状态。
+     * 交互点：
+     *   - ensureLocalNetwork()：确认/切换链为 31337；
+     *   - eth_requestAccounts：无参数，弹出 MetaMask 授权，返回账户地址数组；
+     *   - new Web3Provider(window.ethereum, 'any') + getSigner()：得到可发交易的 signer。
+     * 副作用：设置全局 provider / signer / account；把当前账户回填到 s2To、s5To、s7To、mintTo 输入框。
+     * @returns {Promise<void>}
+     */
+    async function connectWallet() {
+        if (typeof window.ethereum === 'undefined') {
+            alert('未检测到 MetaMask，请先安装浏览器扩展：https://metamask.io/download/');
+            log('❌ 未检测到 MetaMask', 'err');
+            return;
+        }
+        try {
+            await ensureLocalNetwork();
+            const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+            provider = new ethers.providers.Web3Provider(window.ethereum, 'any');
+            signer = provider.getSigner();
+            account = ethers.utils.getAddress(accounts[0]);
+
+            document.getElementById('accountText').textContent = account;
+            document.getElementById('walletStatus').textContent = '已连接 ' + short(account);
+            document.getElementById('walletStatus').className = 'badge ok';
+            document.getElementById('s2To').value = account;
+            document.getElementById('s5To').value = account;
+            document.getElementById('s7To').value = account;
+            document.getElementById('mintTo').value = account;
+
+            log('✅ MetaMask 已连接：' + account, 'ok');
+            await updateNetworkBadge();
+            await refreshState();
+        } catch (err) {
+            log('❌ 连接失败：' + fmtError(err), 'err');
+        }
+    }
+
+    /**
+     * 读取当前网络 chainId 并更新顶部网络徽标（31337 显示绿色，其他显示黄色提醒）。
+     * 调用：provider.getNetwork()（已连接时走 MetaMask）或 readProvider.getNetwork()（只读 RPC）。
+     * @returns {Promise<void>}
+     */
+    async function updateNetworkBadge() {
+        const badge = document.getElementById('networkStatus');
+        try {
+            const p = provider || readProvider;
+            const network = await p.getNetwork();
+            const id = network.chainId;
+            if (id === LOCAL_CHAIN_ID) {
+                badge.textContent = '本地链 ' + id;
+                badge.className = 'badge ok';
+            } else {
+                badge.textContent = '网络 ' + id + '（需要 31337）';
+                badge.className = 'badge warn';
+            }
+        } catch (e) {
+            badge.textContent = '网络未知';
+            badge.className = 'badge warn';
+        }
+    }
+
+    // ==================== 读状态 ====================
+
+    /**
+     * 通过只读 RPC（readProvider）批量查询链上状态并刷新“链上状态”面板。
+     * 无参数；未配置三个合约地址时直接返回并记日志。
+     * 交互点（全部是 view / RPC 调用，不产生交易）：
+     *   - receiver.owner()                                   → stOwner（FundReceiver 的 owner 地址）
+     *   - readProvider.getBalance(config.sender)             → stSenderEth（FundSender 合约 ETH 余额）
+     *   - token.balanceOf(config.sender)                     → stSenderToken（FundSender 持有 MTK）
+     *   - readProvider.getBalance(config.receiver)           → stReceiverEth（FundReceiver 合约 ETH 余额）
+     *   - token.balanceOf(config.receiver)                   → stReceiverToken（FundReceiver 持有 MTK）
+     *   - receiver.totalETHReceived()                        → stTotalEth（累计收到 ETH）
+     *   - token.allowance(config.sender, config.receiver)    → stAllowance（FundSender 授权给 FundReceiver 的额度）
+     *   - receiver.ethDeposits(account)                      → stMyEthDeposit（当前账户累计存入 ETH；未连接用零地址）
+     *   - receiver.tokenDeposits(config.token, config.sender)→ stSenderTokenDeposit（FundSender 累计存入 MTK）
+     *   - receiver.tokenDeposits(config.token, account)      → stMyTokenDeposit（当前账户累计存入 MTK）
+     *   - readProvider.getBalance(account) / token.balanceOf(account) → accountEth / accountToken（当前账户余额）
+     * @returns {Promise<void>}
+     */
+    async function refreshState() {
+        if (!config.sender || !config.receiver || !config.token) {
+            log('请先配置三个合约地址');
+            return;
+        }
+        try {
+            const p = readProvider;
+            const sender = senderContract(p);
+            const receiver = receiverContract(p);
+            const token = tokenContract(p);
+
+            const [
+                owner, senderEth, senderToken, receiverEth, receiverToken,
+                totalEth, allowance
+            ] = await Promise.all([
+                receiver.owner(),
+                p.getBalance(config.sender),
+                token.balanceOf(config.sender),
+                p.getBalance(config.receiver),
+                token.balanceOf(config.receiver),
+                receiver.totalETHReceived(),
+                token.allowance(config.sender, config.receiver)
+            ]);
+
+            document.getElementById('stOwner').textContent = owner;
+            document.getElementById('stSenderEth').textContent = fmtEther(senderEth);
+            document.getElementById('stSenderToken').textContent = fmtToken(senderToken);
+            document.getElementById('stReceiverEth').textContent = fmtEther(receiverEth);
+            document.getElementById('stReceiverToken').textContent = fmtToken(receiverToken);
+            document.getElementById('stTotalEth').textContent = fmtEther(totalEth);
+            document.getElementById('stAllowance').textContent = fmtToken(allowance);
+
+            const myEthDeposit = await receiver.ethDeposits(account || ethers.constants.AddressZero);
+            const senderTokenDeposit = await receiver.tokenDeposits(config.token, config.sender);
+            const myTokenDeposit = await receiver.tokenDeposits(config.token, account || ethers.constants.AddressZero);
+            document.getElementById('stMyEthDeposit').textContent = fmtEther(myEthDeposit);
+            document.getElementById('stSenderTokenDeposit').textContent = fmtToken(senderTokenDeposit);
+            document.getElementById('stMyTokenDeposit').textContent = fmtToken(myTokenDeposit);
+
+            if (account) {
+                const myEth = await p.getBalance(account);
+                const myToken = await token.balanceOf(account);
+                document.getElementById('accountEth').textContent = fmtEther(myEth);
+                document.getElementById('accountToken').textContent = fmtToken(myToken);
+            }
+        } catch (err) {
+            log('读取链上状态失败：' + fmtError(err), 'err');
+        }
+    }
+
+    // ==================== 交易封装 ====================
+
+    /**
+     * 统一的写交易入口：通过 MetaMask signer 发送交易，等待确认并刷新状态。
+     * 参数：
+     *   - label：用于日志展示的操作名称（如 "阶段2 sendETH"）；
+     *   - buildTx：接收 signer、返回交易 Promise 的回调，
+     *     例如 (s) => senderContract(s).sendETH(to, amount)，
+     *     回调内部完成合约方法选择、参数编码和 gas 估算，由 MetaMask 弹窗让用户确认。
+     * 流程：检查 signer → buildTx(signer) 发送 → tx.wait() 等 1 个确认 →
+     *       日志输出区块号与 gasUsed → refreshState() 重新读取链上状态。
+     * 失败（用户拒绝、revert、RPC 错误）只记日志，不抛出。
+     * @param {string} label 操作名称
+     * @param {(signer: ethers.Signer) => Promise<ethers.ContractTransaction>} buildTx 交易构造回调
+     * @returns {Promise<void>}
+     */
+    async function sendTx(label, buildTx) {
+        if (!signer) {
+            alert('请先连接 MetaMask');
+            return;
+        }
+        try {
+            log(label + ' 发送中...');
+            const tx = await buildTx(signer);
+            log('交易已提交：' + tx.hash);
+            const receipt = await tx.wait();
+            log('✅ ' + label + ' 已确认，区块 ' + receipt.blockNumber + '，gas ' + receipt.gasUsed.toString(), 'ok');
+            await refreshState();
+        } catch (err) {
+            log('❌ ' + label + ' 失败：' + fmtError(err), 'err');
+        }
+    }
+
+    /**
+     * 检查三个合约地址是否都已配置；未配置时 alert 并返回 false。
+     * @returns {boolean} true = 可以发起合约调用
+     */
+    function requireConfig() {
+        if (!config.sender || !config.receiver || !config.token) {
+            alert('请先填写并应用三个合约地址');
+            return false;
+        }
+        return true;
+    }
+
+    // ==================== 阶段 1~7 操作 ====================
+    //
+    // 每个 stage* 函数对应页面上一张卡片：
+    //   输入框值（人类可读的 ETH / MTK 字符串）
+    //   → ethers.utils.parseEther 转为 wei（BigNumber）
+    //   → 通过 sendTx 调用对应合约方法（参数与合约函数签名一一对应）
+    //   → MetaMask 签名上链 → refreshState() 刷新状态面板。
+    // 金额非法时 parseEther 会抛错，由 sendTx 捕获并记日志。
+
+    /**
+     * 阶段 1：EOA → FundReceiver 合约存入 ETH。
+     * 调用：FundReceiver.depositETH()，payable，msg.value = 输入框 s1Amount（ETH 单位）；
+     *       msg.sender = 当前 MetaMask 账户，记账到 ethDeposits[当前账户]。
+     */
+    async function stage1DepositEth() {
+        if (!requireConfig()) return;
+        const amount = ethers.utils.parseEther(document.getElementById('s1Amount').value);
+        await sendTx('阶段1 depositETH', (s) => receiverContract(s).depositETH({ value: amount }));
+    }
+
+    /**
+     * 阶段 2：FundSender 合约 → 任意地址转出 ETH（内部 call{value}）。
+     * 调用：FundSender.sendETH(to, amount)；
+     *   参数 to = 输入框 s2To（接收地址，默认回填当前账户），
+     *        amount = 输入框 s2Amount（ETH 单位，转 wei）。
+     * 失败条件：FundSender 余额不足 / 目标是拒收 ETH 的合约。
+     */
+    async function stage2SendEth() {
+        if (!requireConfig()) return;
+        const to = document.getElementById('s2To').value.trim();
+        if (!isValidAddress(to)) { alert('接收地址无效'); return; }
+        const amount = ethers.utils.parseEther(document.getElementById('s2Amount').value);
+        await sendTx('阶段2 sendETH', (s) => senderContract(s).sendETH(to, amount));
+    }
+
+    /**
+     * 阶段 3：FundSender 合约 → FundReceiver 合约（调用对方 payable 函数）。
+     * 调用：FundSender.depositTo(receiver, amount)；
+     *   参数 receiver = 已配置的 FundReceiver 地址，amount = 输入框 s3Amount（ETH 单位）。
+     * 效果：FundReceiver 内 msg.sender = FundSender，ethDeposits[FundSender] 增加。
+     */
+    async function stage3DepositTo() {
+        if (!requireConfig()) return;
+        const amount = ethers.utils.parseEther(document.getElementById('s3Amount').value);
+        await sendTx('阶段3 depositTo', (s) => senderContract(s).depositTo(config.receiver, amount));
+    }
+
+    /**
+     * 阶段 4：裸转账，触发 FundReceiver.receive()。
+     * 调用：FundSender.sendETH(config.receiver, amount)；
+     *   参数 amount = 输入框 s4Amount（ETH 单位）。
+     * 与阶段 3 的区别：这里是 call{value}("") 空 calldata，进入 receive() 而不是 depositETH()。
+     */
+    async function stage4BareTransfer() {
+        if (!requireConfig()) return;
+        const amount = ethers.utils.parseEther(document.getElementById('s4Amount').value);
+        await sendTx('阶段4 sendETH→receiver（触发 receive）', (s) => senderContract(s).sendETH(config.receiver, amount));
+    }
+
+    /**
+     * 阶段 5：FundSender 直接用 ERC20 transfer 转账。
+     * 调用：FundSender.sendERC20(token, to, amount)；
+     *   参数 token = 已配置的 MockERC20 地址，to = 输入框 s5To（接收地址），
+     *        amount = 输入框 s5Amount（MTK 单位，转最小单位）。
+     * 效果：FundReceiver 只收到代币，不会记录 tokenDeposits（未走 depositERC20）。
+     */
+    async function stage5SendErc20() {
+        if (!requireConfig()) return;
+        const to = document.getElementById('s5To').value.trim();
+        if (!isValidAddress(to)) { alert('接收地址无效'); return; }
+        const amount = ethers.utils.parseEther(document.getElementById('s5Amount').value);
+        await sendTx('阶段5 sendERC20', (s) => senderContract(s).sendERC20(config.token, to, amount));
+    }
+
+    /**
+     * 阶段 6（合约路径）：FundSender approve + FundReceiver transferFrom 拉取。
+     * 调用：FundSender.depositERC20To(receiver, token, amount)；
+     *   参数 receiver = FundReceiver 地址，token = MockERC20 地址，
+     *        amount = 输入框 s6Amount（MTK 单位）。
+     * 内部流程：token.approve(receiver, amount) → receiver.depositERC20(token, amount)。
+     */
+    async function stage6ContractPull() {
+        if (!requireConfig()) return;
+        const amount = ethers.utils.parseEther(document.getElementById('s6Amount').value);
+        await sendTx('阶段6 depositERC20To（approve + transferFrom）', (s) => senderContract(s).depositERC20To(config.receiver, config.token, amount));
+    }
+
+    /**
+     * 阶段 6（EOA 路径第 1 步）：当前账户授权 FundReceiver 划转自己的 MTK。
+     * 调用：MockERC20.approve(spender, amount)；
+     *   参数 spender = FundReceiver 地址，amount = 输入框 s6Amount（MTK 单位）。
+     * 之后需再点“EOA depositERC20”完成划转。
+     */
+    async function stage6EoaApprove() {
+        if (!requireConfig()) return;
+        const amount = ethers.utils.parseEther(document.getElementById('s6Amount').value);
+        await sendTx('阶段6 EOA approve', (s) => tokenContract(s).approve(config.receiver, amount));
+    }
+
+    /**
+     * 阶段 6（EOA 路径第 2 步）：当前账户调用 FundReceiver 拉取代币。
+     * 调用：FundReceiver.depositERC20(token, amount)；
+     *   参数 token = MockERC20 地址，amount = 输入框 s6Amount（MTK 单位）。
+     * 前提：已执行 approve（否则 revert "not allowed"）；
+     * 效果：FundReceiver 内部 transferFrom(当前账户, FundReceiver, amount) 并记录 tokenDeposits[当前账户]。
+     */
+    async function stage6EoaDeposit() {
+        if (!requireConfig()) return;
+        const amount = ethers.utils.parseEther(document.getElementById('s6Amount').value);
+        await sendTx('阶段6 EOA depositERC20', (s) => receiverContract(s).depositERC20(config.token, amount));
+    }
+
+    /**
+     * 阶段 7：owner 提取 FundReceiver 中的 ETH。
+     * 调用：FundReceiver.withdrawETH(to, amount)；
+     *   参数 to = 输入框 s7To（接收地址），amount = 输入框 s7EthAmount（ETH 单位）。
+     * 权限：仅 FundReceiver.owner（即部署脚本的部署者账户）可调用，否则 revert "not owner"。
+     */
+    async function stage7WithdrawEth() {
+        if (!requireConfig()) return;
+        const to = document.getElementById('s7To').value.trim();
+        if (!isValidAddress(to)) { alert('接收地址无效'); return; }
+        const amount = ethers.utils.parseEther(document.getElementById('s7EthAmount').value);
+        await sendTx('阶段7 withdrawETH', (s) => receiverContract(s).withdrawETH(to, amount));
+    }
+
+    /**
+     * 阶段 7：owner 提取 FundReceiver 中的 ERC20。
+     * 调用：FundReceiver.withdrawERC20(token, to, amount)；
+     *   参数 token = MockERC20 地址，to = 输入框 s7To（接收地址），
+     *        amount = 输入框 s7TokenAmount（MTK 单位）。
+     * 权限：仅 owner 可调用；代币余额不足时 MockERC20 revert "insufficient balance"。
+     */
+    async function stage7WithdrawErc20() {
+        if (!requireConfig()) return;
+        const to = document.getElementById('s7To').value.trim();
+        if (!isValidAddress(to)) { alert('接收地址无效'); return; }
+        const amount = ethers.utils.parseEther(document.getElementById('s7TokenAmount').value);
+        await sendTx('阶段7 withdrawERC20', (s) => receiverContract(s).withdrawERC20(config.token, to, amount));
+    }
+
+    /**
+     * 测试代币工具：调用 MockERC20.mint 给任意地址铸造 MTK。
+     * 调用：MockERC20.mint(to, amount)；
+     *   参数 to = 输入框 mintTo（接收地址），amount = 输入框 mintAmount（MTK 单位）。
+     * 说明：MockERC20 无权限限制，便于本地反复测试。
+     */
+    async function mintToken() {
+        if (!requireConfig()) return;
+        const to = document.getElementById('mintTo').value.trim();
+        if (!isValidAddress(to)) { alert('接收地址无效'); return; }
+        const amount = ethers.utils.parseEther(document.getElementById('mintAmount').value);
+        await sendTx('MockERC20 mint', (s) => tokenContract(s).mint(to, amount));
+    }
+
+    // ==================== 初始化 ====================
+
+    /**
+     * 页面加载入口（window load 事件触发）。
+     * 流程：读取 .env.contracttransfer 地址 → 刷新网络徽标 → 注册 MetaMask 事件监听：
+     *   - accountsChanged：MetaMask 切换账户时更新 account/signer 并刷新状态；账户清空时刷新页面；
+     *   - chainChanged：切换链后直接刷新页面（避免旧 provider 缓存旧链）。
+     * 无参数；未安装 MetaMask 时只记录日志，仍可通过 readProvider 查看只读状态。
+     */
+    async function init() {
+        log('页面加载完成，正在读取部署配置...');
+        await loadConfigFromFile();
+        await updateNetworkBadge();
+
+        if (typeof window.ethereum !== 'undefined') {
+            window.ethereum.on('accountsChanged', (accounts) => {
+                if (accounts.length === 0) {
+                    location.reload();
+                } else {
+                    account = ethers.utils.getAddress(accounts[0]);
+                    signer = provider.getSigner();
+                    document.getElementById('accountText').textContent = account;
+                    document.getElementById('walletStatus').textContent = '已连接 ' + short(account);
+                    log('账户已切换：' + account);
+                    refreshState();
+                }
+            });
+            window.ethereum.on('chainChanged', () => location.reload());
+        } else {
+            log('未检测到 MetaMask（可先查看链上只读状态）', 'err');
+        }
+    }
+
+    window.addEventListener('load', init);
+</script>
+</body>
+</html>

@@ -21,5 +21,9 @@ node_modules/
 # Local deployment artifacts
 broadcast/DeployMultiSig.s.sol/31337/run-*.json
 broadcast/SimulateFullFlow.s.sol/
+broadcast/DeployContractTransfer.s.sol/
 deployments/local/latest.json
 deployments/local/history/
+
+# Local ContractTransfer deployment config
+.env.contracttransfer
