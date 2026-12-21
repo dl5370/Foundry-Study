@@ -16,12 +16,14 @@ contract ERC20Mock {
         balanceOf[to] += amount;
         totalSupply += amount;
     }
+
     function transfer(address to, uint256 amount) external returns (bool) {
         require(balanceOf[msg.sender] >= amount, "insufficient");
         balanceOf[msg.sender] -= amount;
         balanceOf[to] += amount;
         return true;
     }
+
     function transferFrom(address from, address to, uint256 amount) external returns (bool) {
         require(balanceOf[from] >= amount, "insufficient");
         require(allowance[from][msg.sender] >= amount, "not allowed");
@@ -30,6 +32,7 @@ contract ERC20Mock {
         balanceOf[to] += amount;
         return true;
     }
+
     function approve(address spender, uint256 amount) external returns (bool) {
         allowance[msg.sender][spender] = amount;
         return true;
@@ -66,7 +69,7 @@ contract MultiSigWalletTest is Test {
         vm.prank(alice);
         wallet.executeTransaction(0);
         assertEq(bob.balance, before + 0.5 ether);
-        (, , , , bool executed, uint numConf) = wallet.getTransaction(0);
+        (,,,, bool executed, uint256 numConf) = wallet.getTransaction(0);
         assertTrue(executed);
         assertEq(numConf, 2);
     }
@@ -82,7 +85,7 @@ contract MultiSigWalletTest is Test {
         vm.prank(bob);
         wallet.executeTransaction(0);
         assertEq(token.balanceOf(bob), before + 100 ether);
-        (, , , , bool executed, uint numConf) = wallet.getTransaction(0);
+        (,,,, bool executed, uint256 numConf) = wallet.getTransaction(0);
         assertTrue(executed);
         assertEq(numConf, 2);
     }
@@ -94,7 +97,7 @@ contract MultiSigWalletTest is Test {
         wallet.confirmTransaction(0);
         vm.prank(alice);
         wallet.revokeConfirmation(0);
-        (, , , , , uint numConf) = wallet.getTransaction(0);
+        (,,,,, uint256 numConf) = wallet.getTransaction(0);
         assertEq(numConf, 0);
     }
 

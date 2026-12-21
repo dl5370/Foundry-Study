@@ -9,7 +9,8 @@ import {MockERC20} from "../src/MockERC20.sol";
 contract DeployMultiSig is Script {
     function run() public {
         // 使用 Anvil 的默认账户作为部署者
-        uint256 deployerKey = vm.envOr("PRIVATE_KEY", uint256(0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80));
+        uint256 deployerKey =
+            vm.envOr("PRIVATE_KEY", uint256(0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80));
 
         vm.startBroadcast(deployerKey);
 

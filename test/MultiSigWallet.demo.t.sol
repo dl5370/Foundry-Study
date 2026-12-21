@@ -17,12 +17,14 @@ contract ERC20Mock {
         balanceOf[to] += amount;
         totalSupply += amount;
     }
+
     function transfer(address to, uint256 amount) external returns (bool) {
         require(balanceOf[msg.sender] >= amount, "insufficient");
         balanceOf[msg.sender] -= amount;
         balanceOf[to] += amount;
         return true;
     }
+
     function transferFrom(address from, address to, uint256 amount) external returns (bool) {
         require(balanceOf[from] >= amount, "insufficient");
         require(allowance[from][msg.sender] >= amount, "not allowed");
@@ -31,6 +33,7 @@ contract ERC20Mock {
         balanceOf[to] += amount;
         return true;
     }
+
     function approve(address spender, uint256 amount) external returns (bool) {
         allowance[msg.sender][spender] = amount;
         return true;
@@ -52,7 +55,7 @@ contract MultiSigWalletDemoTest is Test {
         owners[2] = carol;
         wallet = new MultiSigWallet(owners, 2); // 需要2个签名
         token = new ERC20Mock();
-        
+
         console.log("Init MultiSigWallet");
         console.log("Wallet address:", address(wallet));
         console.log("Token address:", address(token));
@@ -80,8 +83,8 @@ contract MultiSigWalletDemoTest is Test {
         console.log("Token:", address(token));
         console.log("To:", david);
         console.log("Amount:", transferAmount / 1e18, "MTK");
-        
-        (address tkn, address to, uint256 value, , bool executed, uint256 numConf) = wallet.getTransaction(0);
+
+        (address tkn, address to, uint256 value,, bool executed, uint256 numConf) = wallet.getTransaction(0);
         console.log("TX 0 status - Confirmations:", numConf);
         console.log("TX 0 status - Executed:", executed);
         console.log("Confirmed owners:");
@@ -89,7 +92,7 @@ contract MultiSigWalletDemoTest is Test {
         if (confirmed.length == 0) {
             console.log("  (none)");
         } else {
-            for (uint i = 0; i < confirmed.length; i++) {
+            for (uint256 i = 0; i < confirmed.length; i++) {
                 console.log("  ", confirmed[i]);
             }
         }
@@ -99,8 +102,8 @@ contract MultiSigWalletDemoTest is Test {
         vm.prank(bob);
         wallet.confirmTransaction(0);
         console.log("Bob confirmed");
-        
-        (, , , , executed, numConf) = wallet.getTransaction(0);
+
+        (,,,, executed, numConf) = wallet.getTransaction(0);
         console.log("TX 0 status - Confirmations:", numConf);
         console.log("TX 0 status - Executed:", executed);
         console.log("Confirmed owners:");
@@ -108,7 +111,7 @@ contract MultiSigWalletDemoTest is Test {
         if (confirmed.length == 0) {
             console.log("  (none)");
         } else {
-            for (uint i = 0; i < confirmed.length; i++) {
+            for (uint256 i = 0; i < confirmed.length; i++) {
                 console.log("  ", confirmed[i]);
             }
         }
@@ -118,8 +121,8 @@ contract MultiSigWalletDemoTest is Test {
         vm.prank(carol);
         wallet.confirmTransaction(0);
         console.log("Carol confirmed");
-        
-        (, , , , executed, numConf) = wallet.getTransaction(0);
+
+        (,,,, executed, numConf) = wallet.getTransaction(0);
         console.log("TX 0 status - Confirmations:", numConf);
         console.log("TX 0 status - Executed:", executed);
         console.log("Confirmed owners:");
@@ -127,11 +130,11 @@ contract MultiSigWalletDemoTest is Test {
         if (confirmed.length == 0) {
             console.log("  (none)");
         } else {
-            for (uint i = 0; i < confirmed.length; i++) {
+            for (uint256 i = 0; i < confirmed.length; i++) {
                 console.log("  ", confirmed[i]);
             }
         }
-        
+
         // 新增：检查交易是否已准备好执行
         bool isReady = wallet.isTransactionReady(0);
         if (isReady) {
@@ -142,33 +145,33 @@ contract MultiSigWalletDemoTest is Test {
         console.log("Step 5: Alice Executes TX 0");
         uint256 davidBalanceBefore = token.balanceOf(david);
         uint256 walletBalanceBefore = token.balanceOf(address(wallet));
-        
+
         // 新增：Alice 先检查交易是否已准备好
         bool isReadyBeforeExecution = wallet.isTransactionReady(0);
         console.log("Is TX 0 ready to execute?", isReadyBeforeExecution);
-        
+
         vm.prank(alice);
         wallet.executeTransaction(0);
         console.log("Alice executed");
-        
+
         uint256 davidBalanceAfter = token.balanceOf(david);
         uint256 walletBalanceAfter = token.balanceOf(address(wallet));
-        
+
         console.log("Result:");
         console.log("David balance before:", davidBalanceBefore / 1e18, "MTK");
         console.log("David balance after:", davidBalanceAfter / 1e18, "MTK");
         console.log("Wallet balance before:", walletBalanceBefore / 1e18, "MTK");
         console.log("Wallet balance after:", walletBalanceAfter / 1e18, "MTK");
-        
-        (, , , , executed, numConf) = wallet.getTransaction(0);
+
+        (,,,, executed, numConf) = wallet.getTransaction(0);
         console.log("Final TX 0 status - Confirmations:", numConf);
         console.log("Final TX 0 status - Executed:", executed);
-        
+
         // Verify
         assertEq(davidBalanceAfter, davidBalanceBefore + transferAmount);
         assertEq(walletBalanceAfter, walletBalanceBefore - transferAmount);
         assertTrue(executed);
-        
+
         console.log("Demo completed successfully!");
     }
 }
