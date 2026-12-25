@@ -17,6 +17,8 @@
  *      4902 时 wallet_addEthereumChain、连接后回填输入框。
  *   D. 阶段 1~7 + mint 全流程：真实发交易到 Anvil，用独立 provider 断言链上状态。
  *   E. 失败路径：0 金额、非法地址、余额不足、未 approve、非 owner。
+ *   F. 自动刷新：在页面之外用小狐狸同款私钥直接发一笔交易（模拟在 MetaMask 里点“发送”），
+ *      验证页面自动检测新区块、刷新余额，并把外部交易写进日志。
  *
  * 前置条件：
  *   - Anvil 运行在 127.0.0.1:8545（Chain ID 31337）
@@ -103,6 +105,7 @@ for (const line of envText.split('\n')) {
 
 const ACCOUNT0 = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266'; // Anvil #0，部署者/owner
 const ACCOUNT1 = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8'; // Anvil #1，非 owner
+const ANVIL_KEY0 = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'; // Anvil #0 私钥（仅本地测试链）
 const ALICE = ethers.utils.getAddress('0x000000000000000000000000000000000000beef');
 
 function makeElement(id) {
@@ -110,7 +113,9 @@ function makeElement(id) {
         id,
         value: '',
         textContent: '',
+        innerHTML: '',
         className: '',
+        style: {},
         scrollTop: 0,
         scrollHeight: 0,
         children: [],
@@ -317,7 +322,13 @@ function logLines() {
 
 async function runStage(fnName, expectOk, expectedError) {
     const before = logLines().length;
-    await vm.runInContext(fnName + '()', ctx);
+    const pending = vm.runInContext(fnName + '()', ctx);
+    // 页面点击操作按钮会先弹出确认框；这里自动点「确认」继续发交易
+    await new Promise((r) => setTimeout(r, 0));
+    if (getElementById('confirmMask').style.display === 'flex') {
+        vm.runInContext('modalChoice(true)', ctx);
+    }
+    await pending;
     const added = logLines().slice(before).join('\n');
     if (expectOk) {
         check(added.includes('✅'), `${fnName} 执行成功并输出 ✅ 日志`);
@@ -341,6 +352,25 @@ const beforeSenderDeposit = await receiverContract.ethDeposits(env.CONTRACT_TRAN
 const beforeTotalEth = await receiverContract.totalETHReceived();
 const beforeSenderTokenDeposit = await receiverContract.tokenDeposits(env.CONTRACT_TRANSFER_TOKEN, env.CONTRACT_TRANSFER_SENDER);
 const beforeAccountTokenDeposit = await receiverContract.tokenDeposits(env.CONTRACT_TRANSFER_TOKEN, ACCOUNT0);
+
+// 操作确认框：点击按钮先弹出说明，选「取消」不发送任何交易
+getElementById('s1Amount').value = '1';
+const cancelBeforeLogs = logLines().length;
+const cancelPending = vm.runInContext('stage1DepositEth()', ctx);
+await new Promise((r) => setTimeout(r, 0));
+check(getElementById('confirmMask').style.display === 'flex', '点击操作按钮先弹出确认框');
+const modalBodyText = getElementById('confirmBody').textContent;
+check(
+    modalBodyText.includes('资金/权限流向') && modalBodyText.includes('预期结果') && modalBodyText.includes('→'),
+    '确认框说明操作、资金流向与预期结果'
+);
+vm.runInContext('modalChoice(false)', ctx);
+await cancelPending;
+check(
+    getElementById('confirmMask').style.display === 'none' &&
+    logLines().slice(cancelBeforeLogs).join('\n').includes('已取消'),
+    '点击取消关闭确认框且不发送交易'
+);
 
 // 阶段 1：存入 1 ETH
 getElementById('s1Amount').value = '1';
@@ -448,6 +478,58 @@ await new Promise((r) => setTimeout(r, 500));
 // 阶段 7 ERC20：余额不足
 getElementById('s7TokenAmount').value = '999999';
 await runStage('stage7WithdrawErc20', false, 'insufficient balance');
+
+// ==================== F. 小狐狸外部操作自动反映到页面 ====================
+
+section('F. 小狐狸外部操作自动反映到页面（区块自动刷新）');
+
+// 重置基线，等待自动刷新记录当前区块号
+vm.runInContext('lastSeenBlock = null;', ctx);
+await new Promise((r) => setTimeout(r, 3500));
+
+const logsBeforeExternal = logLines().length;
+const accountEthBefore = getElementById('accountEth').textContent;
+const externalWallet = new ethers.Wallet(ANVIL_KEY0, readProvider);
+const extTx = await externalWallet.sendTransaction({
+    to: ALICE,
+    value: ethers.utils.parseEther('0.05')
+});
+await extTx.wait();
+const extHashShort = extTx.hash.slice(0, 6) + '...' + extTx.hash.slice(-4);
+
+let externalSeen = false;
+for (let i = 0; i < 16; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const added = logLines().slice(logsBeforeExternal).join('\n');
+    if (added.includes(extHashShort) && added.includes('检测到新区块')) {
+        externalSeen = true;
+        break;
+    }
+}
+const addedExternalLogs = logLines().slice(logsBeforeExternal).join('\n');
+check(externalSeen && addedExternalLogs.includes('检测到 MetaMask/外部交易'), '外部交易被自动发现并写入页面日志');
+check(addedExternalLogs.includes('检测到新区块'), '新区块触发页面自动刷新');
+check(getElementById('accountEth').textContent !== accountEthBefore, '外部交易后页面账户 ETH 余额自动变化');
+check(
+    getElementById('accountEth').textContent === ethers.utils.formatEther(await readProvider.getBalance(ACCOUNT0)) + ' ETH',
+    '自动刷新后的账户 ETH 与最新链上余额一致'
+);
+
+// ==================== G. 变化明细与全局折线图 ====================
+
+section('G. 变化明细与全局折线图');
+
+const chartSvg = getElementById('chartBox').innerHTML || '';
+check(chartSvg.includes('<svg') && chartSvg.includes('<polyline'), '全局折线图已生成 SVG 折线与数据点');
+const legendHtml = getElementById('chartLegend').innerHTML || '';
+check(legendHtml.includes('FundSender ETH') && legendHtml.includes('FundReceiver ETH'), '折线图显示系列图例');
+const opsHtml = getElementById('chartOps').innerHTML || '';
+check(opsHtml.includes('depositETH') && opsHtml.includes('sendETH'), '折线图时间线标记了执行过的操作');
+const changeText = getElementById('changeBox').textContent || '';
+check(changeText.includes('你的账户 ETH') && changeText.includes('→'), '最近一次变化面板显示余额前后对比');
+
+// 停止页面定时器，避免验证脚本无法退出
+vm.runInContext('stopAutoRefresh()', ctx);
 
 // ==================== 结果汇总 ====================
 

@@ -27,3 +27,7 @@ deployments/local/history/
 
 # Local ContractTransfer deployment config
 .env.contracttransfer
+
+# Runtime state and deployment records written by deploy-contract-transfer.sh
+.contract-transfer/
+deployments/contract-transfer/

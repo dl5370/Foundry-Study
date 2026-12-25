@@ -42,6 +42,46 @@ jobs:
           path: out/
           retention-days: 30
 
+  contract-transfer:
+    name: ContractTransfer Deploy & Frontend E2E
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: nightly
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install ethers v5 for standalone verification
+        run: |
+          mkdir -p /tmp/ethers-verify
+          npm install --prefix /tmp/ethers-verify ethers@5 --no-save --no-audit --no-fund
+
+      - name: Deploy contracts and verify frontend on local Anvil
+        run: ./deploy-contract-transfer.sh --ci
+
+      - name: Upload deployment record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-transfer-deployment
+          path: |
+            deployments/contract-transfer/local/latest.json
+            .env.contracttransfer
+          retention-days: 30
+          if-no-files-found: warn
+
   deploy-script:
     name: Validate Deployment Script
     runs-on: ubuntu-latest

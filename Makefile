@@ -1,7 +1,7 @@
 # Foundry 项目 Makefile
 # 提供常用的开发和部署命令
 
-.PHONY: help install build test clean deploy-local deploy-sepolia format lint
+.PHONY: help install build test clean deploy-local deploy-sepolia format lint deploy-contract-transfer
 
 # 默认目标
 help:
@@ -18,6 +18,7 @@ help:
 	@echo "  make deploy       - 一键本地部署 (推荐)"
 	@echo "  make deploy-local - 部署到本地 Anvil"
 	@echo "  make deploy-sepolia - 部署到 Sepolia 测试网"
+	@echo "  make deploy-contract-transfer - 一键部署 ContractTransfer（合约+前端+验证）"
 	@echo ""
 	@echo "🐳 Docker 命令:"
 	@echo "  make docker-build - 构建 Docker 镜像"
@@ -67,6 +68,11 @@ deploy-local:
 deploy-sepolia:
 	@echo "🌐 部署到 Sepolia 测试网..."
 	./deploy.sh sepolia
+
+# 一键部署 ContractTransfer（本地 Anvil + 合约 + 静态前端 + 自动化验证）
+deploy-contract-transfer:
+	@echo "🚀 一键部署 ContractTransfer..."
+	./deploy-contract-transfer.sh
 
 # Docker 构建
 docker-build:

@@ -81,6 +81,64 @@
         .log-ok { color: #4ade80; }
         .log-err { color: #f87171; }
         .hint { font-size: 12px; color: #8aa0b8; margin-top: 6px; line-height: 1.6; }
+        .hint.ok-text { color: #4ade80; }
+        .hint.warn-text { color: #fbbf24; }
+        .change-box {
+            margin-top: 10px;
+            background: rgba(0, 0, 0, 0.25);
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 12px;
+            line-height: 1.7;
+            color: #cbd5e1;
+            white-space: pre-line;
+        }
+        select {
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            color: #fff;
+            padding: 8px 10px;
+            font-size: 13px;
+        }
+        select:focus { outline: none; border-color: #2d6cdf; }
+        .chart-box {
+            background: #191919;
+            border-radius: 8px;
+            padding: 10px;
+            overflow-x: auto;
+            min-height: 120px;
+        }
+        .chart-box svg { display: block; width: 100%; height: auto; min-width: 680px; }
+        .chart-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: #cbd5e1; margin-top: 8px; }
+        .chart-legend .key { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+        .chart-meta { font-size: 12px; color: #9fb3c8; margin-top: 8px; overflow-x: auto; }
+        .op-list { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .op-list th, .op-list td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); white-space: nowrap; }
+        .op-list th { color: #9fb3c8; font-weight: normal; }
+        .modal-mask {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            padding: 16px;
+        }
+        .modal-box {
+            background: #1f2a44;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 12px;
+            max-width: 680px;
+            width: 100%;
+            padding: 18px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+        }
+        .modal-box h3 { font-size: 16px; margin-bottom: 10px; }
+        .modal-body { white-space: pre-line; font-size: 13px; line-height: 1.8; color: #e2e8f0; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
         a { color: #93c5fd; }
     </style>
 </head>
@@ -108,6 +166,29 @@
             <span class="mono">账户 MTK：<span id="accountToken">-</span></span>
         </div>
         <p class="hint">本地链需要 MetaMask 连接 Anvil（Chain ID 31337，RPC http://127.0.0.1:8545）。点击“连接 MetaMask”会自动尝试切换/添加网络。</p>
+        <!-- 账户角色提示：由 updateOwnerHint() 在 refreshState() 中根据链上 owner 与当前账户动态填写 -->
+        <p id="ownerHint" class="hint">连接 MetaMask 后显示当前账户是否为 FundReceiver owner。</p>
+        <p class="hint">页面每 3 秒自动检查新区块：你在小狐狸里直接转账、切换账户或切换网络后，页面会自动更新余额和链上状态。</p>
+    </div>
+
+    <!-- 本地测试账户说明：只展示公开的地址与角色，不包含任何私钥 -->
+    <div class="card">
+        <h2>🧪 本地测试账户（Anvil 默认账户）</h2>
+        <div class="state-grid">
+            <div class="state-item">
+                <div class="k">账户 #0 · 部署者 / FundReceiver owner（阶段 7 提现）</div>
+                <div class="v mono">0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266</div>
+            </div>
+            <div class="state-item">
+                <div class="k">账户 #1 · 非 owner（用于测试权限拒绝）</div>
+                <div class="v mono">0x70997970C51812dc3A010C7d01b50e0d17dc79C8</div>
+            </div>
+            <div class="state-item">
+                <div class="k">账户 #2 · MultiSig 示例 Carol（本示例未使用）</div>
+                <div class="v mono">0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC</div>
+            </div>
+        </div>
+        <p class="hint">这里只展示公开的地址和角色，页面不包含任何私钥。要在小狐狸里使用某个账户，请在小狐狸中「导入账户 → 私钥」；对应私钥与导入步骤见 <code>docs/ContractTransfer_Guide.md</code> 第 5.5 节。这些私钥仅适用于本地 Anvil 测试链，切勿用于真实网络。</p>
     </div>
 
     <!-- 合约地址配置 -->
@@ -147,6 +228,25 @@
             <div class="state-item"><div class="k">当前账户 tokenDeposits</div><div class="v" id="stMyTokenDeposit">-</div></div>
             <div class="state-item"><div class="k">FundSender → FundReceiver 授权额度</div><div class="v" id="stAllowance">-</div></div>
         </div>
+        <!-- 最近一次变化：由 refreshState() 对比刷新前后的面板文本生成 -->
+        <div id="changeBox" class="change-box">完成一笔交易或在小狐狸里操作后，这里会显示余额和记账的前后变化。</div>
+    </div>
+
+    <!-- 全局余额变化折线图：记录本次会话（及本机浏览器缓存）里每个操作点的余额，并标注时间和操作 -->
+    <div class="card">
+        <h2>📈 余额变化折线图</h2>
+        <div class="row">
+            <label for="chartMetric">查看指标</label>
+            <select id="chartMetric" onchange="renderBalanceChart()">
+                <option value="contractEth">合约 ETH（FundSender / FundReceiver）</option>
+                <option value="accountEth">你的账户 ETH</option>
+                <option value="mtk">MTK 余额（你的账户 / FundSender / FundReceiver）</option>
+            </select>
+            <button class="secondary" onclick="clearHistory()">清空图表记录</button>
+        </div>
+        <div id="chartBox" class="chart-box">还没有历史数据：页面加载或完成一笔交易后会在这里画出折线图。</div>
+        <div id="chartLegend" class="chart-legend"></div>
+        <div id="chartOps" class="chart-meta">操作时间线会显示在这里。</div>
     </div>
 
     <!-- 阶段操作 -->
@@ -226,6 +326,18 @@
     <div class="card">
         <h2>📝 操作日志</h2>
         <div id="log"></div>
+    </div>
+</div>
+
+<!-- 操作确认框：点击交易类按钮后弹出，说明操作、资金流向和预期结果，选择确认或取消 -->
+<div id="confirmMask" class="modal-mask" style="display:none;">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <h3 id="confirmTitle">确认操作</h3>
+        <div id="confirmBody" class="modal-body"></div>
+        <div class="modal-actions">
+            <button class="secondary" onclick="modalChoice(false)">取消</button>
+            <button class="success" onclick="modalChoice(true)">确认</button>
+        </div>
     </div>
 </div>
 
@@ -311,6 +423,56 @@
     let signer = null;     // 当前账户的签名者，所有写交易都通过它发出
     let account = null;    // 当前 MetaMask 选中的账户地址（Checksum 格式）
 
+    // 自动刷新相关：每 AUTO_REFRESH_INTERVAL_MS 毫秒检查一次最新区块号，
+    // 有新块时刷新状态面板，并把与当前账户/合约相关的交易（例如在小狐狸里直接操作的）写进日志
+    const AUTO_REFRESH_INTERVAL_MS = 3000;
+    let autoRefreshEnabled = false; // 是否运行自动刷新
+    let autoRefreshTimer = null;    // setTimeout 句柄
+    let autoRefreshBusy = false;    // 防止上一轮刷新未完成时重复进入
+    let lastSeenBlock = null;       // 上次处理的区块号；首次只记录基线不刷新
+
+    // 最近一次变化对比：上一次 refreshState 渲染到面板的文本快照
+    let lastRenderedValues = null;
+    const CHANGE_FIELDS = [
+        { id: 'accountEth', label: '你的账户 ETH' },
+        { id: 'accountToken', label: '你的账户 MTK' },
+        { id: 'stSenderEth', label: 'FundSender ETH' },
+        { id: 'stSenderToken', label: 'FundSender MTK' },
+        { id: 'stReceiverEth', label: 'FundReceiver ETH' },
+        { id: 'stReceiverToken', label: 'FundReceiver MTK' },
+        { id: 'stTotalEth', label: 'totalETHReceived' },
+        { id: 'stMyEthDeposit', label: '你的 ethDeposits' },
+        { id: 'stSenderTokenDeposit', label: 'FundSender tokenDeposits' },
+        { id: 'stMyTokenDeposit', label: '你的 tokenDeposits' },
+        { id: 'stAllowance', label: 'FundSender → FundReceiver 授权额度' }
+    ];
+
+    // 全局折线图：按操作时间点累积余额/代币快照，并记录对应的操作名称
+    const HISTORY_STORAGE_KEY = 'contractTransferHistory_v1';
+    const HISTORY_MAX_POINTS = 200;
+    const CHART_MAX_SHOWN = 30;
+    let historyPoints = [];
+    // 系列配色来自 dataviz 参考调色板暗色档，已通过 validate_palette 校验（深色底 #191919）
+    const CHART_METRICS = {
+        contractEth: [
+            { key: 'senderEth', label: 'FundSender ETH', color: '#338ced', unit: 'ETH' },
+            { key: 'receiverEth', label: 'FundReceiver ETH', color: '#e76624', unit: 'ETH' }
+        ],
+        accountEth: [
+            { key: 'accountEth', label: '你的账户 ETH', color: '#338ced', unit: 'ETH' }
+        ],
+        mtk: [
+            { key: 'accountToken', label: '你的账户 MTK', color: '#338ced', unit: 'MTK' },
+            { key: 'senderToken', label: 'FundSender MTK', color: '#e76624', unit: 'MTK' },
+            { key: 'receiverToken', label: 'FundReceiver MTK', color: '#00a888', unit: 'MTK' }
+        ]
+    };
+
+    // 页面自身发起的交易 hash -> 操作名：自动刷新遇到同一笔交易时沿用该操作名，避免记成“外部交易”
+    const pageTxLabels = new Map();
+    // 操作确认框当前 Promise 的 resolve 回调
+    let confirmResolver = null;
+
     // ==================== 工具函数 ====================
 
     /**
@@ -336,6 +498,395 @@
     function short(addr) {
         if (!addr) return '-';
         return addr.slice(0, 6) + '...' + addr.slice(-4);
+    }
+
+    /**
+     * 把地址转成便于阅读的标签，用于自动刷新日志中展示交易双方。
+     * 参数：
+     *   - addr：待转换的地址（可为空，例如合约创建交易 to = null）；
+     *   - 只读全局 config 与 account，不发任何链上请求。
+     * 返回：当前账户 / FundSender / FundReceiver / MockERC20 的名称，其他地址返回短地址。
+     * @param {string|null} addr 地址
+     * @returns {string} 友好标签
+     */
+    function labelAddress(addr) {
+        if (!addr) return '-';
+        const a = addr.toLowerCase();
+        if (account && a === account.toLowerCase()) return '当前账户';
+        if (config.sender && a === config.sender.toLowerCase()) return 'FundSender';
+        if (config.receiver && a === config.receiver.toLowerCase()) return 'FundReceiver';
+        if (config.token && a === config.token.toLowerCase()) return 'MockERC20';
+        return short(addr);
+    }
+
+    /**
+     * 转义 HTML/SVG 文本，避免操作名称中的特殊字符破坏图表标记。
+     * @param {*} s 任意值
+     * @returns {string} 转义后的字符串
+     */
+    function escapeHtml(s) {
+        return String(s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    /**
+     * 格式化时间戳用于折线图与时间线展示。
+     * @param {number} t 毫秒时间戳
+     * @returns {string} 本地时间 HH:MM:SS
+     */
+    function fmtTime(t) {
+        try {
+            return new Date(t).toLocaleTimeString();
+        } catch (_) {
+            return String(t);
+        }
+    }
+
+    /**
+     * 折线图坐标/提示用数值格式化：去掉多余的 0。
+     * @param {number} v 数值
+     * @returns {string} 字符串
+     */
+    function fmtChartNum(v) {
+        if (typeof v !== 'number' || Number.isNaN(v)) return '-';
+        if (Math.abs(v) >= 1000) return v.toFixed(1);
+        if (Math.abs(v) >= 1) return String(Number(v.toFixed(3)));
+        return String(Number(v.toFixed(6)));
+    }
+
+    /**
+     * 读取“链上状态”面板当前所有字段文本，用于计算交易前后的变化。
+     * @returns {Object<string,string>} 元素 id → textContent
+     */
+    function snapshotRenderedValues() {
+        const map = {};
+        for (const f of CHANGE_FIELDS) {
+            const el = document.getElementById(f.id);
+            map[f.id] = el ? el.textContent : '';
+        }
+        return map;
+    }
+
+    /**
+     * 比较刷新前后的面板文本并展示差异（写入 #changeBox 并追加一条 📊 日志）。
+     * 参数：
+     *   - before：刷新前 snapshotRenderedValues() 的结果；
+     *   - after：刷新后 snapshotRenderedValues() 的结果。
+     * 判断：只列出发生变化的字段；金额字段尝试用 BigNumber 计算带符号差值。
+     * @param {Object<string,string>} before 刷新前
+     * @param {Object<string,string>} after 刷新后
+     * @returns {string[]} 变化描述行
+     */
+    function renderChangeSummary(before, after) {
+        const lines = [];
+        for (const f of CHANGE_FIELDS) {
+            const oldText = before[f.id] || '';
+            const newText = after[f.id] || '';
+            if (!oldText || !newText || oldText === '-' || newText === '-' || oldText === newText) continue;
+            let delta = '';
+            const mOld = oldText.match(/^([0-9.]+)\s*(ETH|MTK)?$/);
+            const mNew = newText.match(/^([0-9.]+)\s*(ETH|MTK)?$/);
+            if (mOld && mNew && mOld[2] === mNew[2]) {
+                try {
+                    const a = ethers.utils.parseUnits(mOld[1], 18);
+                    const b = ethers.utils.parseUnits(mNew[1], 18);
+                    const diff = b.sub(a);
+                    if (!diff.isZero()) {
+                        delta = '（' + (diff.gt(0) ? '+' : '') + ethers.utils.formatEther(diff) +
+                            (mNew[2] ? ' ' + mNew[2] : '') + '）';
+                    }
+                } catch (_) { /* 非数值字段忽略差值 */ }
+            }
+            lines.push(f.label + '：' + oldText + ' → ' + newText + delta);
+        }
+        const box = document.getElementById('changeBox');
+        if (lines.length === 0) {
+            if (box) box.textContent = '本次未检测到余额或记账变化（可能只支付了 gas，或状态没有变化）。';
+            return lines;
+        }
+        if (box) box.textContent = lines.join('\n');
+        log('📊 本次变化：' + lines.join('；'));
+        return lines;
+    }
+
+    /**
+     * 从 localStorage 读取历史折线图点位（仅本机浏览器缓存；不可用环境自动跳过）。
+     * 数据格式：{ chainId: 31337, points: [...] }，最多保留 HISTORY_MAX_POINTS 个点。
+     * @returns {void}
+     */
+    function loadHistory() {
+        try {
+            if (typeof localStorage === 'undefined') return;
+            const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+            if (!raw) return;
+            const data = JSON.parse(raw);
+            if (data && data.chainId === LOCAL_CHAIN_ID && Array.isArray(data.points)) {
+                historyPoints = data.points.slice(-HISTORY_MAX_POINTS);
+            }
+        } catch (_) { /* 本地存储不可用时忽略 */ }
+    }
+
+    /**
+     * 把当前历史点位写入 localStorage，供刷新页面后继续查看折线图。
+     * @returns {void}
+     */
+    function saveHistory() {
+        try {
+            if (typeof localStorage === 'undefined') return;
+            localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify({
+                chainId: LOCAL_CHAIN_ID,
+                points: historyPoints
+            }));
+        } catch (_) { /* 忽略配额/隐私模式错误 */ }
+    }
+
+    /**
+     * 记录一个全局折线图数据点（由 refreshState 在每次读取链上状态后调用）。
+     * 参数：
+     *   - op：本次操作名称（如“阶段2 sendETH”“外部交易 0x…”“页面加载”）；
+     *   - values：数值快照，包含 block、account、accountEth、senderEth、receiverEth、
+     *             accountToken、senderToken、receiverToken（数值单位为 ETH/MTK，非 wei）。
+     * 逻辑：若与上一个点所有数值完全相同则跳过；否则追加并重绘折线图。
+     * @param {string} op 操作名称
+     * @param {Object} values 数值快照
+     * @returns {void}
+     */
+    function recordHistory(op, values) {
+        const point = Object.assign({ t: Date.now(), op: op || '刷新状态' }, values);
+        const last = historyPoints[historyPoints.length - 1];
+        const keys = ['accountEth', 'senderEth', 'receiverEth', 'accountToken', 'senderToken', 'receiverToken'];
+        if (last && keys.every((k) => last[k] === point[k])) {
+            renderBalanceChart();
+            return;
+        }
+        historyPoints.push(point);
+        if (historyPoints.length > HISTORY_MAX_POINTS) {
+            historyPoints = historyPoints.slice(-HISTORY_MAX_POINTS);
+        }
+        saveHistory();
+        renderBalanceChart();
+    }
+
+    /**
+     * 清空全局折线图历史（页面按钮“清空图表记录”）。
+     * @returns {void}
+     */
+    function clearHistory() {
+        historyPoints = [];
+        lastRenderedValues = null;
+        saveHistory();
+        renderBalanceChart();
+        const box = document.getElementById('changeBox');
+        if (box) box.textContent = '历史记录已清空。完成下一笔交易后会重新开始记录。';
+    }
+
+    /**
+     * 绘制全局余额变化折线图（纯 SVG 字符串，无第三方库）并生成操作时间线。
+     * 参数：无；读取 #chartMetric 选择指标、historyPoints 取最近 CHART_MAX_SHOWN 个点。
+     * 交互点：无链上调用；仅更新 #chartBox / #chartLegend / #chartOps。
+     * 设计：单 y 轴；2px 折线、圆点带 2px 底色描边（#191919）；图例 + 末端数值标签；
+     *       每个数据点用 #序号 标注，图表下方表格列出 序号/时间/区块/操作。
+     * @returns {void}
+     */
+    function renderBalanceChart() {
+        const box = document.getElementById('chartBox');
+        const legendBox = document.getElementById('chartLegend');
+        const opsBox = document.getElementById('chartOps');
+        if (!box) return;
+        const select = document.getElementById('chartMetric');
+        const metricKey = select && CHART_METRICS[select.value] ? select.value : 'contractEth';
+        const metrics = CHART_METRICS[metricKey];
+        const pts = historyPoints.slice(-CHART_MAX_SHOWN);
+        const startIdx = historyPoints.length - pts.length;
+
+        if (legendBox) {
+            legendBox.innerHTML = metrics.map((m) =>
+                '<span><span class="key" style="background:' + m.color + '"></span>' +
+                escapeHtml(m.label) + '</span>'
+            ).join('');
+        }
+        if (pts.length === 0) {
+            box.textContent = '还没有历史数据：页面加载或完成一笔交易后会在这里画出折线图。';
+            if (opsBox) opsBox.textContent = '操作时间线会显示在这里。';
+            return;
+        }
+
+        const W = 960;
+        const H = 320;
+        const left = 72;
+        const right = 190;
+        const top = 30;
+        const bottom = 52;
+        const plotW = W - left - right;
+        const plotH = H - top - bottom;
+
+        const values = [];
+        for (const m of metrics) {
+            for (const p of pts) {
+                if (typeof p[m.key] === 'number' && !Number.isNaN(p[m.key])) values.push(p[m.key]);
+            }
+        }
+        if (values.length === 0) {
+            box.textContent = '当前指标还没有数据（例如未连接账户时“你的账户”余额为空）。';
+            if (opsBox) opsBox.innerHTML = '';
+            return;
+        }
+        const minV = Math.min.apply(null, values);
+        const maxV = Math.max.apply(null, values);
+        let span = maxV - minV;
+        if (span === 0) span = Math.max(Math.abs(maxV) * 0.01, 0.01);
+        const pad = span * 0.15;
+        let yMin = minV - pad;
+        let yMax = maxV + pad;
+        if (yMin < 0 && minV >= 0) yMin = 0;
+        const xAt = (i) => pts.length === 1 ? left + plotW / 2 : left + plotW * i / (pts.length - 1);
+        const yAt = (v) => top + plotH * (1 - (v - yMin) / (yMax - yMin));
+
+        let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="余额变化折线图">';
+        svg += '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#191919"/>';
+
+        // y 轴刻度与水平网格线（发丝线、实线、弱化颜色）
+        for (let t = 0; t <= 4; t++) {
+            const val = yMin + (yMax - yMin) * t / 4;
+            const y = yAt(val);
+            svg += '<line x1="' + left + '" y1="' + y.toFixed(1) + '" x2="' + (left + plotW) +
+                '" y2="' + y.toFixed(1) + '" stroke="#333333" stroke-width="1"/>';
+            svg += '<text x="' + (left - 8) + '" y="' + (y + 4).toFixed(1) +
+                '" text-anchor="end" fill="#9c9c9c" font-size="11">' + escapeHtml(fmtChartNum(val)) + '</text>';
+        }
+        // x 轴与序号标签
+        const axisY = top + plotH;
+        svg += '<line x1="' + left + '" y1="' + axisY + '" x2="' + (left + plotW) +
+            '" y2="' + axisY + '" stroke="#333333" stroke-width="1"/>';
+        for (let i = 0; i < pts.length; i++) {
+            const x = xAt(i);
+            const idx = startIdx + i + 1;
+            svg += '<text x="' + x.toFixed(1) + '" y="' + (axisY + 18) +
+                '" text-anchor="middle" fill="#9c9c9c" font-size="10">#' + idx + '</text>';
+        }
+
+        // 折线与数据点
+        for (const m of metrics) {
+            const segs = [];
+            for (let i = 0; i < pts.length; i++) {
+                if (typeof pts[i][m.key] === 'number' && !Number.isNaN(pts[i][m.key])) {
+                    segs.push([xAt(i), yAt(pts[i][m.key])]);
+                }
+            }
+            if (segs.length > 0) {
+                svg += '<polyline fill="none" stroke="' + m.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="' +
+                    segs.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') + '"/>';
+            }
+            for (let i = 0; i < pts.length; i++) {
+                const v = pts[i][m.key];
+                if (typeof v !== 'number' || Number.isNaN(v)) continue;
+                const x = xAt(i);
+                const y = yAt(v);
+                const idx = startIdx + i + 1;
+                const tip = '#' + idx + ' ' + fmtTime(pts[i].t) + ' 区块 ' + (pts[i].block != null ? pts[i].block : '-') +
+                    '\n操作：' + pts[i].op + '\n' + m.label + '：' + fmtChartNum(v) + ' ' + m.unit;
+                svg += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
+                    '" r="4" fill="' + m.color + '" stroke="#191919" stroke-width="2"><title>' +
+                    escapeHtml(tip) + '</title></circle>';
+            }
+        }
+
+        // 末端数值直标（中性文字颜色 + 引线，避免与折线重叠）
+        const endLabels = [];
+        for (const m of metrics) {
+            for (let i = pts.length - 1; i >= 0; i--) {
+                if (typeof pts[i][m.key] === 'number' && !Number.isNaN(pts[i][m.key])) {
+                    endLabels.push({ m: m, v: pts[i][m.key], y: yAt(pts[i][m.key]) });
+                    break;
+                }
+            }
+        }
+        endLabels.sort((a, b) => a.y - b.y);
+        let lastLabelY = -Infinity;
+        for (const lb of endLabels) {
+            let ly = Math.max(lb.y, lastLabelY + 15);
+            if (ly > top + plotH) ly = top + plotH;
+            lastLabelY = ly;
+            svg += '<line x1="' + (left + plotW) + '" y1="' + lb.y.toFixed(1) + '" x2="' + (left + plotW + 8) +
+                '" y2="' + ly.toFixed(1) + '" stroke="#555555" stroke-width="1"/>';
+            svg += '<text x="' + (left + plotW + 12) + '" y="' + (ly + 4).toFixed(1) +
+                '" fill="#cbd5e1" font-size="11">' + escapeHtml(lb.m.label + ' ' + fmtChartNum(lb.v) + ' ' + lb.m.unit) + '</text>';
+        }
+        svg += '</svg>';
+        box.innerHTML = svg;
+
+        // 操作时间线：把图中的 #序号 对应到具体时间、区块和操作
+        let table = '<table class="op-list"><thead><tr><th>序号</th><th>时间</th><th>区块</th><th>操作</th></tr></thead><tbody>';
+        for (let i = 0; i < pts.length; i++) {
+            const idx = startIdx + i + 1;
+            table += '<tr><td>#' + idx + '</td><td>' + escapeHtml(fmtTime(pts[i].t)) + '</td><td>' +
+                escapeHtml(pts[i].block != null ? pts[i].block : '-') + '</td><td>' +
+                escapeHtml(pts[i].op) + '</td></tr>';
+        }
+        table += '</tbody></table>';
+        if (opsBox) opsBox.innerHTML = table;
+    }
+
+    /**
+     * 构造操作确认框内容（标题 + 文本行）。
+     * 参数：
+     *   - title：弹窗标题（如“阶段 2 · sendETH”）；
+     *   - callText：将调用的合约方法及关键参数；
+     *   - flowText：资金/权限从哪里流到哪里；
+     *   - expectedLines：执行后的预期结果列表。
+     * 返回：{ title, lines }，由 showConfirm() 展示并等待用户选择「确认」或「取消」。
+     * @param {string} title 标题
+     * @param {string} callText 调用说明
+     * @param {string} flowText 资金流向说明
+     * @param {string[]} expectedLines 预期结果
+     * @returns {{title:string, lines:string[]}}
+     */
+    function buildActionPreview(title, callText, flowText, expectedLines) {
+        const lines = [
+            '操作：' + title,
+            '将调用：' + callText,
+            '资金/权限流向：' + flowText,
+            '执行后的预期结果：'
+        ];
+        for (const e of expectedLines) lines.push('  • ' + e);
+        lines.push('');
+        lines.push('点击「确认」后会再弹出小狐狸钱包确认框；两处都确认，交易才会发到本地 Anvil 链。点击「取消」不会发起任何交易。');
+        return { title: title, lines: lines };
+    }
+
+    /**
+     * 弹出确认框并等待用户选择（确认/取消）。
+     * 交互点：显示 #confirmMask，把标题写入 #confirmTitle、内容写入 #confirmBody；
+     * 用户点击弹窗底部「确认」或「取消」调用 modalChoice(true/false) 后 Promise 才 resolve。
+     * @param {{title:string, lines:string[]}} preview buildActionPreview() 的返回值
+     * @returns {Promise<boolean>} true = 确认继续，false = 取消
+     */
+    function showConfirm(preview) {
+        return new Promise((resolve) => {
+            confirmResolver = resolve;
+            const title = document.getElementById('confirmTitle');
+            const body = document.getElementById('confirmBody');
+            if (title) title.textContent = preview.title;
+            if (body) body.textContent = preview.lines.join('\n');
+            const mask = document.getElementById('confirmMask');
+            if (mask && mask.style) mask.style.display = 'flex';
+        });
+    }
+
+    /**
+     * 确认框按钮回调：关闭弹窗并 resolve showConfirm() 的 Promise。
+     * @param {boolean} ok true = 用户点了「确认」，false = 用户点了「取消」
+     * @returns {void}
+     */
+    function modalChoice(ok) {
+        const r = confirmResolver;
+        confirmResolver = null;
+        const mask = document.getElementById('confirmMask');
+        if (mask && mask.style) mask.style.display = 'none';
+        if (r) r(!!ok);
     }
 
     /**
@@ -449,7 +1000,8 @@
     function applyConfig() {
         if (!readConfigInputs()) return;
         log('已应用合约地址：sender=' + short(config.sender) + ' receiver=' + short(config.receiver) + ' token=' + short(config.token));
-        refreshState();
+        lastRenderedValues = null;
+        refreshState('应用配置');
     }
 
     /**
@@ -479,7 +1031,7 @@
         } catch (e) {
             log('⚠️ 无法读取 .env.contracttransfer（可手动填写地址）：' + e.message, 'err');
         }
-        await refreshState();
+        await refreshState('页面加载');
     }
 
     // ==================== MetaMask 连接 ====================
@@ -553,7 +1105,8 @@
 
             log('✅ MetaMask 已连接：' + account, 'ok');
             await updateNetworkBadge();
-            await refreshState();
+            lastRenderedValues = null;
+            await refreshState('连接钱包');
         } catch (err) {
             log('❌ 连接失败：' + fmtError(err), 'err');
         }
@@ -600,9 +1153,13 @@
      *   - receiver.tokenDeposits(config.token, config.sender)→ stSenderTokenDeposit（FundSender 累计存入 MTK）
      *   - receiver.tokenDeposits(config.token, account)      → stMyTokenDeposit（当前账户累计存入 MTK）
      *   - readProvider.getBalance(account) / token.balanceOf(account) → accountEth / accountToken（当前账户余额）
+     *   - updateOwnerHint(owner, myEth)                     → #ownerHint（当前账户是否为 owner / 是否缺 gas ETH 的提示）
+     *   - renderChangeSummary / recordHistory               → #changeBox（最近一次变化）与 #chartBox（全局折线图）
+     * @param {string} [operationLabel='刷新状态'] 本次刷新对应的操作名称（如“阶段2 sendETH”“外部交易 0x…”），
+     *        会记录到折线图的时间线里；页面按钮发起的交易传入 sendTx 的 label。
      * @returns {Promise<void>}
      */
-    async function refreshState() {
+    async function refreshState(operationLabel) {
         if (!config.sender || !config.receiver || !config.token) {
             log('请先配置三个合约地址');
             return;
@@ -626,6 +1183,7 @@
                 token.allowance(config.sender, config.receiver)
             ]);
 
+            const beforeValues = lastRenderedValues;
             document.getElementById('stOwner').textContent = owner;
             document.getElementById('stSenderEth').textContent = fmtEther(senderEth);
             document.getElementById('stSenderToken').textContent = fmtToken(senderToken);
@@ -641,45 +1199,116 @@
             document.getElementById('stSenderTokenDeposit').textContent = fmtToken(senderTokenDeposit);
             document.getElementById('stMyTokenDeposit').textContent = fmtToken(myTokenDeposit);
 
+            let myEth = null;
+            let myToken = null;
             if (account) {
-                const myEth = await p.getBalance(account);
-                const myToken = await token.balanceOf(account);
+                myEth = await p.getBalance(account);
+                myToken = await token.balanceOf(account);
                 document.getElementById('accountEth').textContent = fmtEther(myEth);
                 document.getElementById('accountToken').textContent = fmtToken(myToken);
+                updateOwnerHint(owner, myEth);
+            } else {
+                updateOwnerHint(owner);
             }
+
+            // 最近一次变化：对比刷新前后的面板文本
+            const afterValues = snapshotRenderedValues();
+            lastRenderedValues = afterValues;
+            if (beforeValues) renderChangeSummary(beforeValues, afterValues);
+
+            // 全局折线图：记录本操作点的数值快照（时间、区块、操作名、各项余额）
+            const blockNumber = await p.getBlockNumber();
+            recordHistory(operationLabel || '刷新状态', {
+                block: blockNumber,
+                account: account || null,
+                accountEth: myEth ? Number(ethers.utils.formatEther(myEth)) : null,
+                senderEth: Number(ethers.utils.formatEther(senderEth)),
+                receiverEth: Number(ethers.utils.formatEther(receiverEth)),
+                accountToken: myToken ? Number(ethers.utils.formatEther(myToken)) : null,
+                senderToken: Number(ethers.utils.formatEther(senderToken)),
+                receiverToken: Number(ethers.utils.formatEther(receiverToken))
+            });
         } catch (err) {
             log('读取链上状态失败：' + fmtError(err), 'err');
         }
     }
 
+    /**
+     * 更新钱包区域下方的“账户角色”提示（#ownerHint），帮助初学者判断当前账户能否执行阶段 7 提现。
+     * 参数：
+     *   - owner：链上 FundReceiver.owner() 返回的地址（refreshState 中读取）；
+     *   - ethBalance：当前账户 ETH 余额（ethers.BigNumber，可选；未连接时不传）。
+     * 逻辑：
+     *   - 未连接账户：提示先连接 MetaMask；
+     *   - 当前账户 === owner：绿色提示可以执行阶段 7 提现；
+     *   - 当前账户 !== owner：黄色提示阶段 1~6 可用、阶段 7 需要切换到 owner 账户；
+     *     若当前账户 ETH 为 0，再追加提示无法支付 gas、需要先转入测试 ETH。
+     * 副作用：只修改 #ownerHint 的 textContent 与 className，不发起任何链上调用。
+     * @param {string} owner 链上 owner 地址
+     * @param {ethers.BigNumber} [ethBalance] 当前账户 ETH 余额（wei）
+     * @returns {void}
+     */
+    function updateOwnerHint(owner, ethBalance) {
+        const el = document.getElementById('ownerHint');
+        if (!el) return;
+        if (!account) {
+            el.textContent = '连接 MetaMask 后显示当前账户是否为 FundReceiver owner。';
+            el.className = 'hint';
+            return;
+        }
+        const isOwner = !!owner && owner.toLowerCase() === account.toLowerCase();
+        if (isOwner) {
+            el.textContent = '✅ 当前账户是 FundReceiver owner，可以执行阶段 7 提现。';
+            el.className = 'hint ok-text';
+            return;
+        }
+        let msg = '⚠️ 当前账户不是 owner（owner 是 ' + owner + '）。阶段 1~6 可正常使用；阶段 7 提现需要用 owner 账户（见上方“本地测试账户”）。';
+        if (ethBalance && ethBalance.isZero()) {
+            msg += ' 当前账户 ETH 为 0，无法支付 gas，请先转入测试 ETH。';
+        }
+        el.textContent = msg;
+        el.className = 'hint warn-text';
+    }
+
     // ==================== 交易封装 ====================
 
     /**
-     * 统一的写交易入口：通过 MetaMask signer 发送交易，等待确认并刷新状态。
+     * 统一的写交易入口：先弹操作确认框 → 通过 MetaMask signer 发送交易 → 等待确认 → 刷新状态。
      * 参数：
      *   - label：用于日志展示的操作名称（如 "阶段2 sendETH"）；
      *   - buildTx：接收 signer、返回交易 Promise 的回调，
      *     例如 (s) => senderContract(s).sendETH(to, amount)，
-     *     回调内部完成合约方法选择、参数编码和 gas 估算，由 MetaMask 弹窗让用户确认。
-     * 流程：检查 signer → buildTx(signer) 发送 → tx.wait() 等 1 个确认 →
-     *       日志输出区块号与 gasUsed → refreshState() 重新读取链上状态。
+     *     回调内部完成合约方法选择、参数编码和 gas 估算，由 MetaMask 弹窗让用户确认；
+     *   - preview：可选，buildActionPreview() 返回的确认框内容（操作、调用、资金流向、预期结果）。
+     *     传入时先调用 showConfirm(preview) 等待用户点「确认」或「取消」；取消则直接返回并记日志。
+     * 流程：检查 signer →（如有 preview）弹确认框 → buildTx(signer) 发送 → tx.wait() 等 1 个确认 →
+     *       日志输出区块号与 gasUsed → refreshState(label) 刷新状态并记录折线图点。
      * 失败（用户拒绝、revert、RPC 错误）只记日志，不抛出。
      * @param {string} label 操作名称
      * @param {(signer: ethers.Signer) => Promise<ethers.ContractTransaction>} buildTx 交易构造回调
+     * @param {{title:string, lines:string[]}} [preview] 操作确认框内容
      * @returns {Promise<void>}
      */
-    async function sendTx(label, buildTx) {
+    async function sendTx(label, buildTx, preview) {
         if (!signer) {
             alert('请先连接 MetaMask');
             return;
         }
+        if (preview) {
+            const confirmed = await showConfirm(preview);
+            if (!confirmed) {
+                log('已取消：' + label + '（未发送任何交易）');
+                return;
+            }
+        }
         try {
             log(label + ' 发送中...');
             const tx = await buildTx(signer);
+            pageTxLabels.set(tx.hash, label);
             log('交易已提交：' + tx.hash);
             const receipt = await tx.wait();
             log('✅ ' + label + ' 已确认，区块 ' + receipt.blockNumber + '，gas ' + receipt.gasUsed.toString(), 'ok');
-            await refreshState();
+            await refreshState(label);
         } catch (err) {
             log('❌ ' + label + ' 失败：' + fmtError(err), 'err');
         }
@@ -713,8 +1342,19 @@
      */
     async function stage1DepositEth() {
         if (!requireConfig()) return;
-        const amount = ethers.utils.parseEther(document.getElementById('s1Amount').value);
-        await sendTx('阶段1 depositETH', (s) => receiverContract(s).depositETH({ value: amount }));
+        const amountText = document.getElementById('s1Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 1 · 存入 ETH（depositETH）',
+            'FundReceiver.depositETH()，附带 value = ' + amountText + ' ETH',
+            '你的账户 ' + (account ? short(account) : '（未连接）') + ' → FundReceiver 合约 ' + short(config.receiver),
+            [
+                '你的账户 ETH 减少 ' + amountText + ' ETH（另扣少量 gas）',
+                'FundReceiver 合约 ETH 余额增加 ' + amountText + ' ETH',
+                'totalETHReceived 与 ethDeposits[你的账户] 各增加 ' + amountText + ' ETH'
+            ]
+        );
+        await sendTx('阶段1 depositETH', (s) => receiverContract(s).depositETH({ value: amount }), preview);
     }
 
     /**
@@ -728,8 +1368,19 @@
         if (!requireConfig()) return;
         const to = document.getElementById('s2To').value.trim();
         if (!isValidAddress(to)) { alert('接收地址无效'); return; }
-        const amount = ethers.utils.parseEther(document.getElementById('s2Amount').value);
-        await sendTx('阶段2 sendETH', (s) => senderContract(s).sendETH(to, amount));
+        const amountText = document.getElementById('s2Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 2 · 合约转出 ETH（sendETH）',
+            'FundSender.sendETH(' + to + ', ' + amountText + ' ETH)',
+            'FundSender 合约 ' + short(config.sender) + ' → 接收地址 ' + short(to) + '（金额来自 FundSender 合约余额，你的账户只支付 gas）',
+            [
+                'FundSender 合约 ETH 余额减少 ' + amountText + ' ETH',
+                '接收地址 ' + short(to) + ' 的 ETH 余额增加 ' + amountText + ' ETH',
+                '你的账户只扣除少量 gas；FundReceiver 的余额与记账不变'
+            ]
+        );
+        await sendTx('阶段2 sendETH', (s) => senderContract(s).sendETH(to, amount), preview);
     }
 
     /**
@@ -740,8 +1391,20 @@
      */
     async function stage3DepositTo() {
         if (!requireConfig()) return;
-        const amount = ethers.utils.parseEther(document.getElementById('s3Amount').value);
-        await sendTx('阶段3 depositTo', (s) => senderContract(s).depositTo(config.receiver, amount));
+        const amountText = document.getElementById('s3Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 3 · 合约调用合约存款（depositTo）',
+            'FundSender.depositTo(' + config.receiver + ', ' + amountText + ' ETH)',
+            'FundSender 合约 ' + short(config.sender) + ' → FundReceiver 合约 ' + short(config.receiver) + '（金额来自 FundSender 合约余额，你的账户只支付 gas）',
+            [
+                'FundSender 合约 ETH 余额减少 ' + amountText + ' ETH',
+                'FundReceiver 合约 ETH 余额增加 ' + amountText + ' ETH',
+                'FundReceiver 里 msg.sender = FundSender，ethDeposits[FundSender] 增加 ' + amountText + ' ETH',
+                'ethDeposits[你的账户] 不变；totalETHReceived 增加 ' + amountText + ' ETH'
+            ]
+        );
+        await sendTx('阶段3 depositTo', (s) => senderContract(s).depositTo(config.receiver, amount), preview);
     }
 
     /**
@@ -752,8 +1415,20 @@
      */
     async function stage4BareTransfer() {
         if (!requireConfig()) return;
-        const amount = ethers.utils.parseEther(document.getElementById('s4Amount').value);
-        await sendTx('阶段4 sendETH→receiver（触发 receive）', (s) => senderContract(s).sendETH(config.receiver, amount));
+        const amountText = document.getElementById('s4Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 4 · 裸转账触发 receive()',
+            'FundSender.sendETH(' + config.receiver + ', ' + amountText + ' ETH) → 底层 call{value: ' + amountText + ' ETH}("")',
+            'FundSender 合约 ' + short(config.sender) + ' → FundReceiver 合约 ' + short(config.receiver) + '（空 calldata，直接触发 receive()）',
+            [
+                'FundSender 合约 ETH 余额减少 ' + amountText + ' ETH',
+                'FundReceiver 合约 ETH 余额增加 ' + amountText + ' ETH',
+                'FundReceiver 的 receive() 执行 _record(msg.sender=FundSender, ' + amountText + ' ETH)',
+                'ethDeposits[FundSender] 与 totalETHReceived 各增加 ' + amountText + ' ETH'
+            ]
+        );
+        await sendTx('阶段4 sendETH→receiver（触发 receive）', (s) => senderContract(s).sendETH(config.receiver, amount), preview);
     }
 
     /**
@@ -767,8 +1442,20 @@
         if (!requireConfig()) return;
         const to = document.getElementById('s5To').value.trim();
         if (!isValidAddress(to)) { alert('接收地址无效'); return; }
-        const amount = ethers.utils.parseEther(document.getElementById('s5Amount').value);
-        await sendTx('阶段5 sendERC20', (s) => senderContract(s).sendERC20(config.token, to, amount));
+        const amountText = document.getElementById('s5Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 5 · ERC20 transfer（sendERC20）',
+            'FundSender.sendERC20(' + config.token + ', ' + to + ', ' + amountText + ' MTK)',
+            'FundSender 合约 ' + short(config.sender) + ' 的 MTK → 接收地址 ' + short(to) + '（你的账户只支付 gas）',
+            [
+                'FundSender 合约 MTK 余额减少 ' + amountText + ' MTK',
+                '接收地址 ' + short(to) + ' 的 MTK 余额增加 ' + amountText + ' MTK',
+                'FundReceiver 的 MTK 余额和 tokenDeposits 不变（未走 depositERC20）',
+                'ETH 余额不变，你的账户只扣少量 gas'
+            ]
+        );
+        await sendTx('阶段5 sendERC20', (s) => senderContract(s).sendERC20(config.token, to, amount), preview);
     }
 
     /**
@@ -780,8 +1467,20 @@
      */
     async function stage6ContractPull() {
         if (!requireConfig()) return;
-        const amount = ethers.utils.parseEther(document.getElementById('s6Amount').value);
-        await sendTx('阶段6 depositERC20To（approve + transferFrom）', (s) => senderContract(s).depositERC20To(config.receiver, config.token, amount));
+        const amountText = document.getElementById('s6Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 6A · 合约路径（depositERC20To）',
+            'FundSender.depositERC20To(' + config.receiver + ', ' + config.token + ', ' + amountText + ' MTK)',
+            'FundSender 合约 ' + short(config.sender) + ' 的 MTK → FundReceiver 合约 ' + short(config.receiver) + '（内部先 approve，再 depositERC20 → transferFrom 划转）',
+            [
+                'FundSender 合约 MTK 余额减少 ' + amountText + ' MTK',
+                'FundReceiver 合约 MTK 余额增加 ' + amountText + ' MTK',
+                'tokenDeposits[FundSender] 增加 ' + amountText + ' MTK',
+                'FundSender 给 FundReceiver 的授权额度在划转后消耗为 0；ETH 余额不变'
+            ]
+        );
+        await sendTx('阶段6 depositERC20To（approve + transferFrom）', (s) => senderContract(s).depositERC20To(config.receiver, config.token, amount), preview);
     }
 
     /**
@@ -792,8 +1491,19 @@
      */
     async function stage6EoaApprove() {
         if (!requireConfig()) return;
-        const amount = ethers.utils.parseEther(document.getElementById('s6Amount').value);
-        await sendTx('阶段6 EOA approve', (s) => tokenContract(s).approve(config.receiver, amount));
+        const amountText = document.getElementById('s6Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 6B · EOA 授权（approve）',
+            'MockERC20.approve(' + config.receiver + ', ' + amountText + ' MTK)',
+            '不转移资金：你的账户 ' + (account ? short(account) : '（未连接）') + ' 授权 FundReceiver 合约 ' + short(config.receiver) + ' 最多划转 ' + amountText + ' MTK',
+            [
+                '授权额度 allowance[你的账户][FundReceiver] 变为 ' + amountText + ' MTK',
+                '你的账户 MTK 余额不变、FundReceiver MTK 余额不变',
+                '仅支付少量 gas；下一步点「EOA depositERC20」才会真正划走 ' + amountText + ' MTK'
+            ]
+        );
+        await sendTx('阶段6 EOA approve', (s) => tokenContract(s).approve(config.receiver, amount), preview);
     }
 
     /**
@@ -805,8 +1515,20 @@
      */
     async function stage6EoaDeposit() {
         if (!requireConfig()) return;
-        const amount = ethers.utils.parseEther(document.getElementById('s6Amount').value);
-        await sendTx('阶段6 EOA depositERC20', (s) => receiverContract(s).depositERC20(config.token, amount));
+        const amountText = document.getElementById('s6Amount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 6C · EOA 存入（depositERC20）',
+            'FundReceiver.depositERC20(' + config.token + ', ' + amountText + ' MTK)',
+            '你的账户 ' + (account ? short(account) : '（未连接）') + ' 的 MTK → FundReceiver 合约 ' + short(config.receiver) + '（通过 transferFrom 划转，需先完成 approve）',
+            [
+                '你的账户 MTK 余额减少 ' + amountText + ' MTK',
+                'FundReceiver 合约 MTK 余额增加 ' + amountText + ' MTK',
+                'tokenDeposits[你的账户] 增加 ' + amountText + ' MTK',
+                '授权额度扣减 ' + amountText + ' MTK；若未先 approve 会失败并提示 not allowed'
+            ]
+        );
+        await sendTx('阶段6 EOA depositERC20', (s) => receiverContract(s).depositERC20(config.token, amount), preview);
     }
 
     /**
@@ -819,8 +1541,20 @@
         if (!requireConfig()) return;
         const to = document.getElementById('s7To').value.trim();
         if (!isValidAddress(to)) { alert('接收地址无效'); return; }
-        const amount = ethers.utils.parseEther(document.getElementById('s7EthAmount').value);
-        await sendTx('阶段7 withdrawETH', (s) => receiverContract(s).withdrawETH(to, amount));
+        const amountText = document.getElementById('s7EthAmount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 7 · owner 提取 ETH（withdrawETH）',
+            'FundReceiver.withdrawETH(' + to + ', ' + amountText + ' ETH)',
+            'FundReceiver 合约 ' + short(config.receiver) + ' → 接收地址 ' + short(to) + '（仅 FundReceiver.owner 可调用）',
+            [
+                'FundReceiver 合约 ETH 余额减少 ' + amountText + ' ETH',
+                '接收地址 ' + short(to) + ' 的 ETH 余额增加 ' + amountText + ' ETH',
+                '你的账户支付少量 gas；若当前账户不是 owner，会失败并提示 not owner',
+                'totalETHReceived 与 ethDeposits 不变（提现不影响历史记账）'
+            ]
+        );
+        await sendTx('阶段7 withdrawETH', (s) => receiverContract(s).withdrawETH(to, amount), preview);
     }
 
     /**
@@ -834,8 +1568,20 @@
         if (!requireConfig()) return;
         const to = document.getElementById('s7To').value.trim();
         if (!isValidAddress(to)) { alert('接收地址无效'); return; }
-        const amount = ethers.utils.parseEther(document.getElementById('s7TokenAmount').value);
-        await sendTx('阶段7 withdrawERC20', (s) => receiverContract(s).withdrawERC20(config.token, to, amount));
+        const amountText = document.getElementById('s7TokenAmount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '阶段 7 · owner 提取 MTK（withdrawERC20）',
+            'FundReceiver.withdrawERC20(' + config.token + ', ' + to + ', ' + amountText + ' MTK)',
+            'FundReceiver 合约 ' + short(config.receiver) + ' 的 MTK → 接收地址 ' + short(to) + '（仅 FundReceiver.owner 可调用）',
+            [
+                'FundReceiver 合约 MTK 余额减少 ' + amountText + ' MTK',
+                '接收地址 ' + short(to) + ' 的 MTK 余额增加 ' + amountText + ' MTK',
+                '你的账户支付少量 gas；不是 owner 会失败 not owner，余额不足会失败 insufficient balance',
+                'tokenDeposits 记账不变'
+            ]
+        );
+        await sendTx('阶段7 withdrawERC20', (s) => receiverContract(s).withdrawERC20(config.token, to, amount), preview);
     }
 
     /**
@@ -848,21 +1594,148 @@
         if (!requireConfig()) return;
         const to = document.getElementById('mintTo').value.trim();
         if (!isValidAddress(to)) { alert('接收地址无效'); return; }
-        const amount = ethers.utils.parseEther(document.getElementById('mintAmount').value);
-        await sendTx('MockERC20 mint', (s) => tokenContract(s).mint(to, amount));
+        const amountText = document.getElementById('mintAmount').value;
+        const amount = ethers.utils.parseEther(amountText);
+        const preview = buildActionPreview(
+            '测试代币工具 · 铸造 MTK（mint）',
+            'MockERC20.mint(' + to + ', ' + amountText + ' MTK)',
+            '无资金转移：MockERC20 合约 ' + short(config.token) + ' 直接给 ' + short(to) + ' 铸造新代币（测试代币无权限限制）',
+            [
+                '接收地址 ' + short(to) + ' 的 MTK 余额增加 ' + amountText + ' MTK',
+                'MockERC20 的 totalSupply 增加 ' + amountText + ' MTK',
+                '其他账户的 ETH / MTK 余额不变；你的账户只扣少量 gas'
+            ]
+        );
+        await sendTx('MockERC20 mint', (s) => tokenContract(s).mint(to, amount), preview);
+    }
+
+    // ==================== 自动刷新（小狐狸外部操作同步） ====================
+
+    /**
+     * 处理单个新区块：读取区块内交易，把与当前账户或三个合约相关的交易写进日志，
+     * 然后调用 refreshState() 刷新余额 / 记账 / 授权额度面板。
+     * 参数：
+     *   - blockNumber：新出现的区块号（readProvider.getBlockNumber() 的返回值）。
+     * 交互点（只读 RPC，不发起交易）：
+     *   - readProvider.getBlockWithTransactions(blockNumber)：读取区块及交易列表；
+     *   - refreshState()：重新读取链上状态。
+     * 适用场景：用户直接在小狐狸里点“发送”、调用合约或切换账户后，页面能自动反映变化。
+     * 副作用：向日志面板追加 🔔 / 🔄 日志，并更新状态面板。
+     * @param {number} blockNumber 新区块号
+     * @returns {Promise<void>}
+     */
+    async function handleNewBlock(blockNumber) {
+        try {
+            const block = await readProvider.getBlockWithTransactions(blockNumber);
+            const watch = [account, config.sender, config.receiver, config.token]
+                .filter(Boolean)
+                .map((a) => a.toLowerCase());
+            const related = (block.transactions || []).filter((tx) => {
+                const from = (tx.from || '').toLowerCase();
+                const to = (tx.to || '').toLowerCase();
+                return watch.includes(from) || watch.includes(to);
+            });
+            // 页面按钮自己发出的交易会带有操作名，避免在日志里重复报成“外部交易”
+            const ownLabel = related
+                .map((tx) => pageTxLabels.get(tx.hash))
+                .find((lab) => !!lab);
+            for (const tx of related) {
+                if (pageTxLabels.has(tx.hash)) continue;
+                const valueText = tx.value && !tx.value.isZero()
+                    ? '，金额 ' + ethers.utils.formatEther(tx.value) + ' ETH'
+                    : '';
+                log('🔔 检测到 MetaMask/外部交易 ' + short(tx.hash) + '：' +
+                    labelAddress(tx.from) + ' → ' + labelAddress(tx.to) + valueText +
+                    '（区块 ' + blockNumber + '）');
+            }
+            const first = related[0];
+            const opLabel = ownLabel || (first
+                ? '外部交易 ' + short(first.hash) + '（' + labelAddress(first.from) + ' → ' + labelAddress(first.to) + '）'
+                : '新区块 #' + blockNumber);
+            await refreshState(opLabel);
+            log('🔄 检测到新区块 #' + blockNumber + '，已自动刷新链上状态', 'ok');
+        } catch (err) {
+            log('自动刷新失败：' + fmtError(err), 'err');
+        }
+    }
+
+    /**
+     * 自动刷新循环：每 AUTO_REFRESH_INTERVAL_MS 毫秒查询一次最新区块号。
+     * 参数：无。
+     * 逻辑：
+     *   - 第一次查询只记录 lastSeenBlock 作为基线；
+     *   - 之后只要区块号变大，就对每个新块调用 handleNewBlock()；
+     *   - 自动刷新途中若出错（例如 Anvil 暂时停止），静默等待下一轮，不打断页面。
+     * 副作用：维护 autoRefreshTimer / autoRefreshBusy / lastSeenBlock。
+     * @returns {void}
+     */
+    function scheduleAutoRefresh() {
+        const tick = async () => {
+            autoRefreshTimer = null;
+            if (!autoRefreshEnabled) return;
+            if (!autoRefreshBusy) {
+                try {
+                    const n = await readProvider.getBlockNumber();
+                    if (lastSeenBlock === null) {
+                        lastSeenBlock = n;
+                    } else if (n > lastSeenBlock) {
+                        const fromBlock = lastSeenBlock + 1;
+                        lastSeenBlock = n;
+                        autoRefreshBusy = true;
+                        try {
+                            for (let b = fromBlock; b <= n; b++) {
+                                await handleNewBlock(b);
+                            }
+                        } finally {
+                            autoRefreshBusy = false;
+                        }
+                    }
+                } catch (err) {
+                    // RPC 暂时不可用时静默重试，避免日志刷屏
+                }
+            }
+            if (autoRefreshEnabled) {
+                autoRefreshTimer = setTimeout(tick, AUTO_REFRESH_INTERVAL_MS);
+            }
+        };
+        autoRefreshTimer = setTimeout(tick, AUTO_REFRESH_INTERVAL_MS);
+    }
+
+    /**
+     * 启动自动刷新（页面加载时调用；重复调用不会创建多个定时器）。
+     * @returns {void}
+     */
+    function startAutoRefresh() {
+        autoRefreshEnabled = true;
+        if (!autoRefreshTimer) scheduleAutoRefresh();
+    }
+
+    /**
+     * 停止自动刷新（用于页面卸载或自动化测试退出时清理定时器）。
+     * @returns {void}
+     */
+    function stopAutoRefresh() {
+        autoRefreshEnabled = false;
+        if (autoRefreshTimer) {
+            clearTimeout(autoRefreshTimer);
+            autoRefreshTimer = null;
+        }
     }
 
     // ==================== 初始化 ====================
 
     /**
      * 页面加载入口（window load 事件触发）。
-     * 流程：读取 .env.contracttransfer 地址 → 刷新网络徽标 → 注册 MetaMask 事件监听：
+     * 流程：读取 .env.contracttransfer 地址 → 刷新网络徽标 → 注册 MetaMask 事件监听
+     *       → 启动区块自动刷新（自动同步小狐狸里的外部操作）：
      *   - accountsChanged：MetaMask 切换账户时更新 account/signer 并刷新状态；账户清空时刷新页面；
      *   - chainChanged：切换链后直接刷新页面（避免旧 provider 缓存旧链）。
      * 无参数；未安装 MetaMask 时只记录日志，仍可通过 readProvider 查看只读状态。
      */
     async function init() {
         log('页面加载完成，正在读取部署配置...');
+        loadHistory();
+        renderBalanceChart();
         await loadConfigFromFile();
         await updateNetworkBadge();
 
@@ -876,13 +1749,16 @@
                     document.getElementById('accountText').textContent = account;
                     document.getElementById('walletStatus').textContent = '已连接 ' + short(account);
                     log('账户已切换：' + account);
-                    refreshState();
+                    lastRenderedValues = null;
+                    refreshState('切换账户');
                 }
             });
             window.ethereum.on('chainChanged', () => location.reload());
         } else {
             log('未检测到 MetaMask（可先查看链上只读状态）', 'err');
         }
+
+        startAutoRefresh();
     }
 
     window.addEventListener('load', init);
