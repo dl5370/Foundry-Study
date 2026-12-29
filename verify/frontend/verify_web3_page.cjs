@@ -139,12 +139,18 @@ const mockEthereum = {
     chainId: '0x7a69',
     account: ACCOUNT0,
     switchError4902Once: false,
+    hangNextAccounts: false,
     async request({ method, params }) {
         ethereumCalls.push({ method, params });
         switch (method) {
             case 'eth_chainId':
                 return this.chainId;
             case 'eth_accounts':
+                if (this.hangNextAccounts) {
+                    this.hangNextAccounts = false;
+                    return new Promise(() => {});
+                }
+                return this.account ? [this.account] : [];
             case 'eth_requestAccounts':
                 return [this.account];
             case 'wallet_switchEthereumChain':
@@ -312,6 +318,40 @@ check(vm.runInContext('account', ctx) === ACCOUNT0, '连接后 account 为当前
 check(getElementById('s2To').value === ACCOUNT0 && getElementById('s5To').value === ACCOUNT0 && getElementById('s7To').value === ACCOUNT0 && getElementById('mintTo').value === ACCOUNT0, '连接后回填 s2To / s5To / s7To / mintTo');
 check(getElementById('walletStatus').textContent === '已连接 ' + ACCOUNT0.slice(0, 6) + '...' + ACCOUNT0.slice(-4), '钱包状态徽标显示已连接');
 
+// 发交易前预检：小狐狸锁定 / 未授权（eth_accounts 为空）时不发交易，并给出解锁 + 刷新重连提示
+const preflightNoop = "async () => { throw new Error('不应发起交易'); }";
+let logStart = getElementById('log').children.length;
+mockEthereum.account = null;
+alerts.length = 0;
+ethereumCalls.length = 0;
+await vm.runInContext("sendTx('锁定测试', " + preflightNoop + ")", ctx);
+let preflightLogs = getElementById('log').children.slice(logStart).map((c) => c.textContent).join('\n');
+check(alerts.some((a) => a.includes('解锁')) && preflightLogs.includes('未发送') &&
+    !ethereumCalls.some((c) => c.method === 'eth_sendTransaction'),
+    '小狐狸锁定/未授权时发交易前给出解锁与刷新重连提示（不会卡在“发送中...”）');
+mockEthereum.account = ACCOUNT0;
+
+// 发交易前预检：小狐狸 5 秒无响应（模拟扩展刚重装、页面会话失效）时给出明确提示
+mockEthereum.hangNextAccounts = true;
+alerts.length = 0;
+logStart = getElementById('log').children.length;
+const hangStart = Date.now();
+await vm.runInContext("sendTx('超时测试', " + preflightNoop + ")", ctx);
+preflightLogs = getElementById('log').children.slice(logStart).map((c) => c.textContent).join('\n');
+check(alerts.some((a) => a.includes('没有响应')) && preflightLogs.includes('没有响应') &&
+    Date.now() - hangStart >= 4500 && !ethereumCalls.some((c) => c.method === 'eth_sendTransaction'),
+    '小狐狸 5 秒无响应时提示刷新页面重连（模拟扩展重装后页面会话失效）');
+
+// 发交易前预检：网络不是 31337 时提示切换本地链
+mockEthereum.chainId = '0x1';
+alerts.length = 0;
+logStart = getElementById('log').children.length;
+await vm.runInContext("sendTx('错链测试', " + preflightNoop + ")", ctx);
+preflightLogs = getElementById('log').children.slice(logStart).map((c) => c.textContent).join('\n');
+check(alerts.some((a) => a.includes('31337')) && preflightLogs.includes('未发送'),
+    '小狐狸不在本地链 31337 时发交易前提示切换网络');
+mockEthereum.chainId = '0x7a69';
+
 // ==================== D. 阶段 1~7 + mint 全流程 ====================
 
 section('D. 阶段 1~7 + mint 全流程（真实交易）');
@@ -371,14 +411,25 @@ check(
     logLines().slice(cancelBeforeLogs).join('\n').includes('已取消'),
     '点击取消关闭确认框且不发送交易'
 );
+check((getElementById('flowLive').innerHTML || '').includes('已取消') &&
+    !(getElementById('flowLive').innerHTML || '').includes('资金流向：你的账户'),
+    '点击取消后关系图流转面板提示已取消且不展示虚假资金流向');
 
 // 阶段 1：存入 1 ETH
 getElementById('s1Amount').value = '1';
 await runStage('stage1DepositEth', true);
+const stage1Send = ethereumCalls.filter((c) => c.method === 'eth_sendTransaction').slice(-1)[0];
+check(stage1Send && stage1Send.params && stage1Send.params[0] && stage1Send.params[0].nonce != null,
+    '写交易显式携带链上 nonce（避免 MetaMask 旧 nonce 缓存导致交易卡队列）');
 check((await readProvider.getBalance(env.CONTRACT_TRANSFER_RECEIVER)).eq(beforeReceiverEth.add(ethers.utils.parseEther('1'))), '阶段1：FundReceiver ETH 余额 +1');
 check((await receiverContract.ethDeposits(ACCOUNT0)).eq(beforeAccountDeposit.add(ethers.utils.parseEther('1'))), '阶段1：ethDeposits[账户0] +1 ETH');
 check((await receiverContract.totalETHReceived()).eq(beforeTotalEth.add(ethers.utils.parseEther('1'))), '阶段1：totalETHReceived +1 ETH');
 check(getElementById('stMyEthDeposit').textContent === ethers.utils.formatEther(beforeAccountDeposit.add(ethers.utils.parseEther('1'))) + ' ETH', '阶段1：状态面板 stMyEthDeposit 与链上一致');
+const flowAfterStage1 = getElementById('flowLive').innerHTML || '';
+check(flowAfterStage1.includes('阶段 1') && flowAfterStage1.includes('资金流向：你的账户') &&
+    flowAfterStage1.includes('FundReceiver') && flowAfterStage1.includes('1 ETH') &&
+    flowAfterStage1.includes('ethDeposits') && flowAfterStage1.includes('已完成'),
+    '阶段1 点击按钮后关系图动态渲染资金流向（账户 #0 → FundReceiver 1 ETH）与记账变化');
 
 // 阶段 2：FundSender → Alice 0.5 ETH
 getElementById('s2To').value = ALICE;
@@ -403,6 +454,11 @@ getElementById('s5To').value = ALICE;
 getElementById('s5Amount').value = '10';
 await runStage('stage5SendErc20', true);
 check((await tokenContract.balanceOf(ALICE)).eq(beforeAliceToken.add(ethers.utils.parseEther('10'))), '阶段5：Alice MTK +10');
+const flowAfterStage5 = getElementById('flowLive').innerHTML || '';
+check(flowAfterStage5.includes('阶段 5') && flowAfterStage5.includes('MTK') &&
+    flowAfterStage5.includes('MockERC20') && flowAfterStage5.includes('balanceOf') &&
+    flowAfterStage5.includes('已完成'),
+    '阶段5 点击按钮后关系图动态渲染 MTK 资金流向（FundSender → 接收地址，MockERC20 账本更新）');
 check((await tokenContract.balanceOf(env.CONTRACT_TRANSFER_SENDER)).eq(beforeSenderToken.sub(ethers.utils.parseEther('10'))), '阶段5：FundSender MTK -10');
 
 // 阶段 6（合约路径）：depositERC20To 20 MTK
@@ -519,14 +575,155 @@ check(
 
 section('G. 变化明细与全局折线图');
 
-const chartSvg = getElementById('chartBox').innerHTML || '';
-check(chartSvg.includes('<svg') && chartSvg.includes('<polyline'), '全局折线图已生成 SVG 折线与数据点');
-const legendHtml = getElementById('chartLegend').innerHTML || '';
-check(legendHtml.includes('FundSender ETH') && legendHtml.includes('FundReceiver ETH'), '折线图显示系列图例');
+const chartContractSvg = getElementById('chartBoxContractEth').innerHTML || '';
+const chartAccountSvg = getElementById('chartBoxAccountEth').innerHTML || '';
+const chartMtkSvg = getElementById('chartBoxMtk').innerHTML || '';
+check(chartContractSvg.includes('<svg') && chartContractSvg.includes('<polyline'), '三个指标默认同时展示：合约 ETH 折线图已生成');
+check(chartAccountSvg.includes('<svg') && chartAccountSvg.includes('<polyline'), '三个指标默认同时展示：当前账户 ETH 折线图已生成');
+check(chartMtkSvg.includes('<svg') && chartMtkSvg.includes('<polyline'), '三个指标默认同时展示：MTK 余额折线图已生成');
+const contractLegendHtml = getElementById('chartLegendContractEth').innerHTML || '';
+check(contractLegendHtml.includes('FundSender ETH') && contractLegendHtml.includes('FundReceiver ETH'), '合约 ETH 图显示系列图例');
 const opsHtml = getElementById('chartOps').innerHTML || '';
 check(opsHtml.includes('depositETH') && opsHtml.includes('sendETH'), '折线图时间线标记了执行过的操作');
 const changeText = getElementById('changeBox').textContent || '';
-check(changeText.includes('你的账户 ETH') && changeText.includes('→'), '最近一次变化面板显示余额前后对比');
+check(changeText.includes('你的账户 ETH') && changeText.includes('操作前'), '最近一次变化面板显示余额前后对比');
+check(changeText.includes('操作前') && changeText.includes('本次变化') && changeText.includes(' = '),
+    '最近一次变化面板明确写出操作前、本次变化和现在值（算式）');
+check(pageScript.includes("log('📊 本次变化：\\n'") && /#log\s*\{[^}]*white-space:\s*pre-wrap/s.test(html),
+    '本次变化日志按字段逐行输出，并保留换行显示');
+
+const accountLegend = getElementById('chartLegendAccountEth').innerHTML || '';
+const shortAccount0 = ACCOUNT0.slice(0, 6) + '...' + ACCOUNT0.slice(-4);
+const shortReceiver = env.CONTRACT_TRANSFER_RECEIVER.slice(0, 6) + '...' + env.CONTRACT_TRANSFER_RECEIVER.slice(-4);
+const exactAccountEth = ethers.utils.formatEther(await readProvider.getBalance(ACCOUNT0));
+check(chartAccountSvg.includes(shortAccount0) && accountLegend.includes(shortAccount0), '账户指标图例与末端标签显示具体账户地址');
+check(chartAccountSvg.includes(exactAccountEth), '账户 ETH 显示链上完整精度（不四舍五入）');
+const historyPoints = JSON.parse(vm.runInContext('JSON.stringify(historyPoints)', ctx));
+const shownPoints = historyPoints.slice(-30);
+const validAccountPoints = shownPoints.filter((p) => typeof p.accountEth === 'number').length;
+const pointLabelCount = (chartAccountSvg.match(/font-size="9\.5"/g) || []).length;
+check(validAccountPoints > 0 && pointLabelCount === validAccountPoints,
+    '折线图每个数据点都直接标注纵坐标完整数值（' + pointLabelCount + '/' + validAccountPoints + '）');
+const yLabels = [...chartAccountSvg.matchAll(/text-anchor="end" fill="#9c9c9c" font-size="11">([^<]+)</g)].map((m) => m[1]);
+check(yLabels.length === 5 && new Set(yLabels).size === yLabels.length, 'y 轴刻度标签不重复（小数位自适应）');
+const accountOps = getElementById('chartOps').innerHTML || '';
+check(accountOps.includes('产生的效果') && accountOps.includes('操作账户'), '操作时间线新增操作账户列与产生的效果列');
+check(accountOps.includes(ACCOUNT0) && accountOps.includes(ACCOUNT1), '时间线展示具体操作账户地址（含账户切换）');
+check(accountOps.includes('FundReceiver(' + shortReceiver + ')'), '效果列标明变化主体（当前账户 / FundSender / FundReceiver 及地址）');
+check(accountOps.includes('操作前 ') && accountOps.includes('本次变化 ') && accountOps.includes('所以现在 ') && accountOps.includes(' = '),
+    '效果列展示“操作前 + 本次变化 = 现在”的计算过程');
+check(accountOps.includes('delta-plus') || accountOps.includes('delta-minus'), '变化量按增/减着色展示');
+check(accountOps.includes('变化量对照'), '效果列展示变化量之间的对照关系');
+check(accountOps.includes('⛽ Gas 消耗：') && accountOps.includes('gas × ') && accountOps.includes(' wei = '),
+    '效果列展示 Gas 消耗计算过程（gasUsed × gasPrice = gasFee）');
+check(accountOps.includes('交易 0x'), '效果列记录对应的交易哈希');
+check(chartAccountSvg.includes('⛽ Gas 消耗：'), '折线图数据点悬浮提示包含 Gas 消耗');
+check(chartAccountSvg.includes('data-tip=') && chartAccountSvg.includes('为什么 账户 ') &&
+    chartAccountSvg.includes('Anvil 第 0 个账户初始余额：+10000 ETH') &&
+    chartAccountSvg.includes('—— 本次操作带来的变化 ——'),
+    '数据点悬浮提示包含账户完整地址、“为什么是这个值”逐笔推导与本次变化');
+check(chartContractSvg.includes('为什么 FundSender ETH = ') && chartContractSvg.includes('部署时转入 FundSender：+10 ETH') &&
+    chartContractSvg.includes('ETHSent 转出到'),
+    '合约 ETH 悬浮提示把 8.8 这类数值拆成“部署 10 ETH - 各次转出 = 当前值”');
+check(chartAccountSvg.includes('pointer-events="none"') && chartAccountSvg.includes('cursor="pointer"'),
+    '点数值标签不拦截鼠标，圆点可悬停触发提示');
+check(chartMtkSvg.includes('操作账户（发起本笔交易）：' + ACCOUNT0) &&
+    chartMtkSvg.includes('本指标对应地址：' + ACCOUNT0) &&
+    chartMtkSvg.includes('本指标对应地址：' + env.CONTRACT_TRANSFER_SENDER) &&
+    chartMtkSvg.includes('本指标对应地址：' + env.CONTRACT_TRANSFER_RECEIVER),
+    'MTK 折线图悬浮提示区分“操作账户”与“本指标对应地址”（当前账户 / FundSender / FundReceiver）');
+check(html.includes('为什么三张图悬停里的“操作账户”是同一个地址'), '图表说明解释三张图“操作账户”相同、指标对应地址不同');
+check(chartAccountSvg.includes('data-point-idx=') && pageScript.includes("addEventListener('click', onChartPointClick)") &&
+    pageScript.includes('function showFlowForHistoryPoint'),
+    '折线图圆点绑定 click 事件：点击数据点可重新渲染该点的资金流向');
+const historyPointsNow = JSON.parse(vm.runInContext('JSON.stringify(historyPoints)', ctx));
+const lastFlowPoint = historyPointsNow.filter((pt) => pt.flow && Array.isArray(pt.flow.steps)).slice(-1)[0];
+check(!!lastFlowPoint && lastFlowPoint.flow.steps.length > 0 &&
+    lastFlowPoint.flow.steps.some((st) => st.text.includes('资金流向')),
+    '历史点保存了 flow 流转配置（资金流向 + 数据流向）');
+const clickIdx = historyPointsNow.findIndex((pt) => pt.op && pt.op.indexOf('阶段1') === 0 &&
+    pt.flow && pt.flow.steps && pt.flow.steps.some((st) => st.text.includes('FundReceiver')));
+check(clickIdx >= 0, '历史记录中存在可点击查看流向的阶段1点');
+vm.runInContext('showFlowForHistoryPoint(' + Math.max(clickIdx, 0) + ')', ctx);
+const flowClickHtml = getElementById('flowLive').innerHTML || '';
+check(flowClickHtml.includes('📍 第 #') && flowClickHtml.includes('阶段 1') &&
+    flowClickHtml.includes('资金流向') && flowClickHtml.includes('FundReceiver') &&
+    flowClickHtml.includes('点击其他圆点可切换'),
+    '点击折线图数据点后在关系图渲染该点的资金流向与数据流向');
+check(html.includes('id="flowLive"') && html.includes('flow-arrow-eoa-receiver') &&
+    html.includes('flow-arrow-sender-receiver') && html.includes('flow-arrow-receiver-eoa') &&
+    html.includes('flow-node-active') && html.includes('flow-arrow-active'),
+    '页面关系图带可高亮箭头/节点与动态流转面板（flowLive）');
+vm.runInContext('clearFlowHighlight(); renderFlowLive(null);', ctx);
+
+// 钱包 / 账户 / 合约地址关系图
+const diagramStart = html.indexOf('id="interactionDiagramCard"');
+const diagramEnd = diagramStart >= 0 ? html.indexOf('<!-- 钱包连接 -->', diagramStart) : -1;
+const diagramHtml = diagramStart >= 0 && diagramEnd > diagramStart ? html.slice(diagramStart, diagramEnd) : '';
+check(!!diagramHtml && diagramHtml.includes('钱包地址 = 账户地址') &&
+    diagramHtml.includes('FundSender（合约地址）') && diagramHtml.includes('FundReceiver（合约地址）') &&
+    diagramHtml.includes('MockERC20（合约地址，代币 MTK）') &&
+    diagramHtml.includes('owner = 账户 #0') && diagramHtml.includes('EOA 账户 #0（小狐狸里的账户）'),
+    '页面包含关系图：小狐狸里的账户 #0、FundSender / FundReceiver / MockERC20 合约地址与 owner 关系');
+check(!!diagramHtml && diagramHtml.includes('① 账户 #0 → FundSender') &&
+    diagramHtml.includes('② FundSender → FundReceiver') && diagramHtml.includes('③ FundSender → Alice') &&
+    diagramHtml.includes('④ 账户 #0 → FundReceiver') && diagramHtml.includes('⑤ FundReceiver → 账户 #0（阶段 7 提现）') &&
+    diagramHtml.includes('⑥ MTK 没有“装在钱包里”'),
+    '关系图说明 ①~⑥ 每一步调用方向与资金流向（阶段 2~7 与 MTK 余额位置）');
+check(!!diagramHtml && diagramHtml.includes('钱包地址 = 账户地址 = EOA 地址') &&
+    diagramHtml.includes('MockERC20（MTK）') && diagramHtml.includes('小狐狸是钥匙串'),
+    '关系图配术语表区分钱包工具 / 账户地址 / 合约地址 / FundSender / FundReceiver / MTK');
+const chartSvgWidthMatch = chartAccountSvg.match(/<svg[^>]*width="(\d+)"/);
+check(chartSvgWidthMatch && Number(chartSvgWidthMatch[1]) > 1100,
+    '点数较多时折线图自动加宽，完整数值标签不挤压（width=' + (chartSvgWidthMatch ? chartSvgWidthMatch[1] : '-') + '）');
+
+// 折线图补充相关合约地址与初始状态说明
+const chartAddressesHtml = getElementById('chartAddresses').innerHTML || '';
+check(chartAddressesHtml.includes(env.CONTRACT_TRANSFER_SENDER) &&
+    chartAddressesHtml.includes(env.CONTRACT_TRANSFER_RECEIVER) &&
+    chartAddressesHtml.includes(env.CONTRACT_TRANSFER_TOKEN) &&
+    chartAddressesHtml.includes(ACCOUNT0),
+    '折线图卡片展示 FundSender / FundReceiver / MockERC20 / 当前账户完整地址');
+check((getElementById('chartAddrContractEth').textContent || '').includes(env.CONTRACT_TRANSFER_SENDER) &&
+    (getElementById('chartAddrContractEth').textContent || '').includes(env.CONTRACT_TRANSFER_RECEIVER),
+    '合约 ETH 图面板标注 FundSender / FundReceiver 地址');
+check((getElementById('chartAddrAccountEth').textContent || '').includes(ACCOUNT0),
+    '当前账户 ETH 图面板标注当前账户地址');
+check((getElementById('chartAddrMtk').textContent || '').includes(env.CONTRACT_TRANSFER_TOKEN) &&
+    (getElementById('chartAddrMtk').textContent || '').includes(env.CONTRACT_TRANSFER_SENDER) &&
+    (getElementById('chartAddrMtk').textContent || '').includes(env.CONTRACT_TRANSFER_RECEIVER) &&
+    (getElementById('chartAddrMtk').textContent || '').includes(ACCOUNT0),
+    'MTK 图面板标注 MockERC20 / 当前账户 / FundSender / FundReceiver 地址');
+check(html.includes('为什么初始状态的值是那样') && html.includes('10 ETH') && html.includes('1000 MTK') &&
+    html.includes('FundReceiver = 0 ETH + 0 MTK'),
+    '图表卡片包含初始状态说明（10 ETH / 1000 MTK / FundReceiver 初始为 0）');
+check(accountOps.includes('初始基线') && accountOps.includes('10 ETH + 铸造 1000 MTK') &&
+    accountOps.includes('10000 ETH'),
+    '时间线首点说明初始基线来源（部署脚本 10 ETH + 1000 MTK / 账户 10000 ETH）');
+
+// “为什么当前是这个值？”面板：逐笔推导必须与链上最新值一致
+const valueWhyHtml = getElementById('valueWhy').innerHTML || '';
+const exactSenderEth = ethers.utils.formatEther(await readProvider.getBalance(env.CONTRACT_TRANSFER_SENDER));
+const exactReceiverEth = ethers.utils.formatEther(await readProvider.getBalance(env.CONTRACT_TRANSFER_RECEIVER));
+check(valueWhyHtml.includes('为什么当前') === false && valueWhyHtml.includes('FundSender 合约 ETH') &&
+    valueWhyHtml.includes('部署时转入 FundSender：+10 ETH') && valueWhyHtml.includes('ETHSent 转出到'),
+    '“为什么当前是这个值”面板列出 FundSender 逐笔推导（部署 10 ETH - 各次转出）');
+check(valueWhyHtml.includes('= ' + exactSenderEth + ' ETH') && valueWhyHtml.includes('= ' + exactReceiverEth + ' ETH'),
+    'FundSender / FundReceiver 推导结果与链上精确余额一致');
+check(valueWhyHtml.includes('Received 来自') && valueWhyHtml.includes('Withdrawn 提现到') &&
+    valueWhyHtml.includes('Anvil 第 0 个账户初始余额：+10000 ETH') && valueWhyHtml.includes('gas 合计') &&
+    valueWhyHtml.includes('mint 铸造给') && valueWhyHtml.includes('FundReceiver.owner'),
+    '面板覆盖 FundReceiver/MTK/当前账户/owner 的逐笔推导');
+check(pageScript.includes('仍在等待 MetaMask 弹窗确认') && pageScript.includes('signerWithChainNonce'),
+    '页面包含 MetaMask 等待提示与链上 nonce 同步逻辑');
+
+// 链重置自动清理：模拟当前区块小于历史最后区块，应清空旧历史
+const historyBeforeReset = JSON.parse(vm.runInContext('JSON.stringify(historyPoints)', ctx));
+vm.runInContext('maybeClearHistoryOnChainReset(0)', ctx);
+const historyAfterReset = JSON.parse(vm.runInContext('JSON.stringify(historyPoints)', ctx));
+check(historyBeforeReset.length > 0 && historyAfterReset.length === 0,
+    '检测到本地链重置（当前区块小于历史区块）会自动清空旧历史');
+vm.runInContext('historyPoints = ' + JSON.stringify(historyBeforeReset) + '; saveHistory(); renderBalanceChart();', ctx);
 
 // 停止页面定时器，避免验证脚本无法退出
 vm.runInContext('stopAutoRefresh()', ctx);

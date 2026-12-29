@@ -29,9 +29,9 @@
 | Solidity 基础 | `src/ContractTransfer.sol`：`payable`、`msg.value`、`receive()`、`call{value}`、`approve` + `transferFrom`、`onlyOwner`、事件、`require` |
 | Foundry 单元测试 | `test/ContractTransfer.t.sol`：26 个用例（含 4 个 Fuzz） |
 | 部署脚本 | `script/DeployContractTransfer.s.sol`，部署 3 个合约并写入 `.env.contracttransfer` |
-| 一键部署与端到端验证 | `deploy-contract-transfer.sh`（`--ci` / `--persist-state` / `--reuse` / `--stop`） |
-| 前端与钱包交互 | `docs/ContractTransfer_Web3.html`：ethers.js v5 + MetaMask，7 个阶段按钮、自动刷新、确认框、变化面板、折线图 |
-| 前端独立验证 | `verify/frontend/verify_web3_page.cjs`：91 项检查，不依赖 MetaMask |
+| 一键部署与端到端验证 | `deploy-contract-transfer.sh`（`--fresh` / `--ci` / `--persist-state` / `--reuse` / `--stop`） |
+| 前端与钱包交互 | `docs/ContractTransfer_Web3.html`：ethers.js v5 + MetaMask，7 个阶段按钮、自动刷新、确认框、变化面板、三图同显折线图（完整精度/每点数值/效果列/Gas 明细/合约地址与初始状态说明/逐笔推导“为什么当前是这个值”） |
+| 前端独立验证 | `verify/frontend/verify_web3_page.cjs`：140 项检查，不依赖 MetaMask |
 | CI | `.github/workflows/foundry.yml` 中的 `contract-transfer` job |
 | 文档与图表 | `docs/ContractTransfer_Guide.md`、4 个 PlantUML 图、截图目录 |
 
@@ -127,7 +127,7 @@
    forge test -vv
    node verify/frontend/verify_web3_page.cjs
    ```
-   预期：合约测试全部通过；前端输出 `通过 91 项，失败 0 项 / 全部验证通过 ✅`。
+   预期：合约测试全部通过；前端输出 `通过 140 项，失败 0 项 / 全部验证通过 ✅`。
 2. 打开 `docs/ContractTransfer_Guide.md`，只读第 2、5.8、5.9 节，不用全看。
 3. 在笔记里写出这 6 个路径各自是干什么的：`src/ContractTransfer.sol`、`test/ContractTransfer.t.sol`、`script/DeployContractTransfer.s.sol`、`deploy-contract-transfer.sh`、`docs/ContractTransfer_Web3.html`、`verify/frontend/verify_web3_page.cjs`。
 
@@ -199,7 +199,7 @@
 forge test -vv
 ./deploy-contract-transfer.sh --ci
 ```
-预期：合约测试全部通过；前端验证 `通过 91 项，失败 0 项`。
+预期：合约测试全部通过；前端验证 `通过 140 项，失败 0 项`。
 
 **完成标志**：两条命令都跑过，输出记录下来。
 
@@ -823,7 +823,7 @@ node services/contract-transfer-api/scripts/reconcile.mjs
 
 1. 打开 `docs/ContractTransfer_Web3.html`，只读这几个部分：配置加载、`window.ethereum` 连接、读 RPC、发交易、轮询刷新、确认框；
 2. 在笔记里画出“点击阶段 1 按钮 → 确认框 → 小狐狸 → 链 → 页面刷新”的时序；
-3. 跑一次 `node verify/frontend/verify_web3_page.cjs`，确认 91 项通过。
+3. 跑一次 `node verify/frontend/verify_web3_page.cjs`，确认 140 项通过。
 
 **完成标志**：能说出页面里哪段代码对应“读”、哪段对应“写”。
 
@@ -837,7 +837,7 @@ node services/contract-transfer-api/scripts/reconcile.mjs
 
 ### 关卡 6.3：回归与记录（30 分钟）
 
-1. 保持 `node verify/frontend/verify_web3_page.cjs` 91 项通过（如果改了页面，同步补验证项）；
+1. 保持 `node verify/frontend/verify_web3_page.cjs` 140 项通过（如果改了页面，同步补验证项）；
 2. 文档记录接口对接方式和跨域（CORS）配置；
 3. 明确不用深入的部分：React/Vue 工程化、钱包连接聚合、重做折线图组件等，除非以后岗位明确要求。
 
@@ -965,7 +965,7 @@ forge script script/DeployContractTransfer.s.sol --rpc-url $SEPOLIA_RPC_URL --br
 | 日期 | 关卡 | 做了什么 | 验证命令与结果 | 我仍不清楚的点 | 文档位置 |
 | --- | --- | --- | --- | --- | --- |
 | | 阶段 0 | 环境与 curl 热身 | `forge test`；`eth_blockNumber` | | |
-| | 阶段 1 | 复盘 7 个阶段并填表 | `forge test` 通过；前端 91 项通过 | | Guide 5.9 / 5.11 / 5.12 |
+| | 阶段 1 | 复盘 7 个阶段并填表 | `forge test` 通过；前端 140 项通过 | | Guide 5.9 / 5.11 / 5.12 |
 | | 2.1 | 审查清单 | | | |
 | | 2.2 | 手写 Ownable | `forge test` | | |
 | | 2.3 | FundSender 权限 | `forge test` | | |
@@ -987,7 +987,7 @@ forge script script/DeployContractTransfer.s.sol --rpc-url $SEPOLIA_RPC_URL --br
 | | 5.9~5.10 | 交易提交 + 工程化 | 幂等/失败/状态 | | |
 | | 5.11 | 对账 | `node reconcile.mjs` | | |
 | | 5.12 | 测试分层 + 集成矩阵 | 测试全部通过 | | |
-| | 6.1~6.3 | 前端最小对接与回归 | 91 项通过 | | |
+| | 6.1~6.3 | 前端最小对接与回归 | 140 项通过 | | |
 | | 7 | 协议标准（选学） | | | |
 | | 8 | README / 演示 / 简历 | | | |
 
@@ -1020,7 +1020,7 @@ forge script script/DeployContractTransfer.s.sol --rpc-url $SEPOLIA_RPC_URL --br
   | FundReceiver | `0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0` |
 
 - MetaMask 已导入 Anvil #0（owner）账户，页面上已手动完成过阶段 1/2/3；之后每次运行前端验证脚本也会真实产生交易并改变本地链余额。
-- 前端验证现状：`node verify/frontend/verify_web3_page.cjs` 通过 **91 项，失败 0 项**。
+- 前端验证现状：`node verify/frontend/verify_web3_page.cjs` 通过 **140 项，失败 0 项**。
 
 ### D.3 常用恢复命令
 
@@ -1031,6 +1031,10 @@ node verify/frontend/verify_web3_page.cjs
 
 # 2. 启动本地链 + 部署合约 + 启动页面（保留链状态）
 ./deploy-contract-transfer.sh --persist-state
+
+# 2b. 彻底重启：停止旧进程，启动全新的 Anvil（清空链上状态）并重新部署 + 验证
+#     注意：重启后先在 MetaMask「设置 → 高级 → 清除活动标签页数据」，否则交易会因旧 nonce 卡在队列
+./deploy-contract-transfer.sh --fresh
 
 # 3. 已保存过状态时，复用同一批合约地址（不重复部署）
 ./deploy-contract-transfer.sh --persist-state --reuse
@@ -1047,7 +1051,9 @@ node verify/frontend/verify_web3_page.cjs
 | 内容 | 文档位置 |
 | --- | --- |
 | 合约设计、7 个阶段调用方式 | `docs/ContractTransfer_Guide.md` 第 2~4 节 |
-| 前端页面使用、自动刷新、确认框、变化面板、折线图 | `docs/ContractTransfer_Guide.md` 5.2~5.4 |
+| 钱包 / 账户地址 / 合约地址 / FundSender 关系图（图解 + Mermaid + 术语表） | `docs/ContractTransfer_Guide.md` 2.1 节；网页顶部 `#interactionDiagramCard` |
+| 按钮触发与点击折线图圆点的动态资金流向 / 数据流向渲染 | `docs/ContractTransfer_Guide.md` 5.3 节；网页 `#flowLive` |
+| 前端页面使用、自动刷新、确认框、变化面板、三图折线图 | `docs/ContractTransfer_Guide.md` 5.2~5.4 |
 | 无 MetaMask 的前端验证脚本 | `docs/ContractTransfer_Guide.md` 5.6 |
 | 一键部署脚本与 GitHub Actions | `docs/ContractTransfer_Guide.md` 5.7 |
 | 数据存在哪里 & 小狐狸如何与合约交互 | `docs/ContractTransfer_Guide.md` 5.8 |
@@ -1060,9 +1066,11 @@ node verify/frontend/verify_web3_page.cjs
 
 ### D.6 未决事项 / 下次可以继续的入口
 
-- [ ] 用户尚未决定是否提交/推送上述未提交改动；如需提交，先重跑 `node verify/frontend/verify_web3_page.cjs` 确认 91 项通过。
+- [ ] 用户尚未决定是否提交/推送上述未提交改动；如需提交，先重跑 `node verify/frontend/verify_web3_page.cjs` 确认 140 项通过。
 - [ ] 用户尚未开始阶段 0 的任何关卡；下次可直接从阶段 0.1 开始。
 - [ ] 本地服务如已停止，用 D.3 的命令恢复；如果 `.env.contracttransfer` 与页面不一致，重新部署并清空浏览器 localStorage 折线图记录。
+- [ ] 如果点按钮后日志只显示“发送中...”而小狐狸没有弹窗：先看页面是否提示解锁 / 刷新页面重连（发交易前有 `checkMetaMaskReady` 预检）；仍未弹窗时，刷新页面（Cmd+Shift+R）后重新点「连接 MetaMask」；MetaMask 刚重装或长时间未用锁定时，先点小狐狸图标输入密码解锁。
+- [ ] 如果重启 Anvil 后 MetaMask 交易卡在“队列中”：页面已自动把链上最新 nonce 传给交易；若 MetaMask 里仍有旧的“待处理”交易，在 MetaMask「设置 → 高级 → 清除活动标签页数据」清掉后刷新页面重新连接。
 - [ ] 不要擅自部署到 Sepolia、不要提交私钥或真实资产密钥、不要在主网花钱。
 
 ---

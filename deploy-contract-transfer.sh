@@ -17,6 +17,7 @@
 #   ./deploy-contract-transfer.sh --stop          # 停止本脚本启动的 Anvil 与静态服务器
 #   ./deploy-contract-transfer.sh --persist-state # 用 Anvil --state 保存/恢复链状态
 #   ./deploy-contract-transfer.sh --persist-state --reuse  # 重启后复用同一批合约地址
+#   ./deploy-contract-transfer.sh --fresh         # 停止旧进程，启动全新 Anvil（清空链上状态）并重新部署
 #
 # 参数说明：
 #   --ci              无交互 CI 模式；退出时自动停止本次启动的 Anvil 与静态服务器
@@ -75,7 +76,8 @@ warn() { printf '\033[0;33m[WARN]\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[0;31m[ERR]\033[0m  %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '3,39p' "$0" | sed 's/^# \{0,1\}//'
+  # 打印脚本头部注释（第 2 条分隔线之前的全部说明），避免新增参数后行号范围失效
+  awk 'NR>2 && /^# =====/{exit} NR>2{sub(/^# ?/,""); print}' "$0"
 }
 
 # -----------------------------------------------------------------------------
