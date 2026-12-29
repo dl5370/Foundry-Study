@@ -23,23 +23,23 @@ participant Token
 Alice -> Wallet: Create(owners=[A,B,C], required=2)
 activate Wallet
 note right Wallet
-  numConfirmations=0
+  required=2, transactions.length=0
 end note
 deactivate Wallet
 
 == Step 1: Mint Token ==
-Alice -> Token: Mint(1000 MTK)
+Alice -> Token: mint(Wallet, 1000e18)
 activate Token
 Token --> Alice: Success
 deactivate Token
 
 == Step 2: Submit TX ==
-Alice -> Wallet: submitTransaction(txId=0, to=David, amount=100)
+Alice -> Wallet: submitTransaction(Token, David, 100e18, 0x)
 activate Wallet
 note right Wallet
   TX 0: numConfirmations=0
 end note
-Wallet --> Alice: Submitted
+Wallet --> Alice: SubmitTransaction event (txId=0)
 deactivate Wallet
 
 == Step 3: Bob Confirms ==
@@ -75,9 +75,9 @@ deactivate Wallet
 == Step 6: Execute TX ==
 Alice -> Wallet: executeTransaction(txId=0)
 activate Wallet
-Wallet -> Token: transferFrom(100 to David)
+Wallet -> Token: transfer(David, 100e18)
 activate Token
-Token --> David: Receive 100 MTK
+Token -> Token: Update balances and emit Transfer(Wallet, David, 100e18)
 deactivate Token
 note right Wallet
   TX 0: executed=true

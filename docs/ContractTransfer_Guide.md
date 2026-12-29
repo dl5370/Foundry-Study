@@ -490,7 +490,7 @@ node verify/frontend/verify_web3_page.cjs
 
 **部署机制说明**
 
-- **合约**：`script/DeployContractTransfer.s.sol` 通过 `forge script ... --broadcast` 部署到本地 Anvil（`http://127.0.0.1:8545`，Chain ID 31337），并把三个地址写入 `.env.contracttransfer`。Anvil 默认是内存链，进程停止后链上状态和合约地址即失效。
+- **合约**：`script/DeployContractTransfer.s.sol` 通过 `forge script ... --broadcast` 部署到本地 Anvil（`http://127.0.0.1:8545`，Chain ID 31337），并把三个地址写入 `.env.contracttransfer`。未持久化的 Anvil 停止后会丢失内存状态，仅靠地址文件无法恢复合约。
 - **前端**：`docs/ContractTransfer_Web3.html` 是单文件静态页面（ethers.js v5 走 CDN），不经过构建；由 `python3 -m http.server 8080` 以仓库根目录为 HTTP 根提供访问，页面运行时 `fetch('../.env.contracttransfer')` 读取合约地址。
 - **一键脚本** `deploy-contract-transfer.sh` 把上述步骤串起来，并额外完成部署记录保存和前端自动化验证。
 
@@ -501,7 +501,7 @@ node verify/frontend/verify_web3_page.cjs
 ./deploy-contract-transfer.sh --ci            # CI 模式：结束后自动停止本次启动的 Anvil 与静态服务器
 ./deploy-contract-transfer.sh --stop          # 停止本脚本启动的 Anvil 与静态服务器
 ./deploy-contract-transfer.sh --fresh         # 停止旧进程后启动全新 Anvil（清空链上状态）
-./deploy-contract-transfer.sh --persist-state # 退出时把链状态保存到 .contract-transfer/anvil-state.json，下次启动自动加载
+./deploy-contract-transfer.sh --persist-state # 退出时把链状态保存到 .contract-transfer/anvil-state.json，下次以同一选项启动时加载
 ./deploy-contract-transfer.sh --persist-state --reuse  # 加载已保存状态并复用同一批合约地址（跳过重复部署）
 ./deploy-contract-transfer.sh --no-serve      # 只部署 + 验证，不启动静态服务器
 ./deploy-contract-transfer.sh --no-verify     # 跳过 verify/frontend/verify_web3_page.cjs
@@ -518,7 +518,7 @@ node verify/frontend/verify_web3_page.cjs
 
 **持久化边界**
 
-- **本地链状态持久化**：使用 `--persist-state` 后，Anvil 退出时会把链状态写盘，下次启动加载；配合 `--reuse` 可以保持同一批合约地址和已有余额/记账。这解决的是“重启 Anvil 后地址失效”的问题。
+- **本地链状态持久化**：脚本自行启动节点时，使用 `--persist-state` 会让 Anvil 退出时把链状态写盘，下次同样带此选项启动时加载；配合 `--reuse` 可以保持同一批合约地址和已有余额/记账。若 8545 已有节点，复用时不能更改其启动参数。多签脚本使用独立的 [Anvil 快照](../PERSISTENT_DEPLOYMENT.md)，请先确认由哪个脚本启动节点。
 - **GitHub Actions 无法持久化链上状态**：Actions 的 runner 是一次性的，job 结束后 Anvil 进程和链状态都会销毁，所以不存在“把本地链部署持久化到 Actions 里”的方案。Actions 里做的是**流程自动化与验证**：启动 Anvil → 部署 → 启动静态服务 → 跑前端端到端验证（当前 140 项）→ 上传部署记录 artifact（保留 30 天，仅作审计记录，其中的地址在 job 结束后不可用）。
 - 如果需要**真正持久存在的链上部署**，需要把部署目标换成公共测试网（如 Sepolia，部署私钥放在 GitHub Secrets），并把前端页面的 `RPC_URL` 与配置读取方式改成对应网络；如果只是想在 Actions 里跨 job 恢复本地链，可以缓存/上传 `.contract-transfer/anvil-state.json`，再用 `anvil --load-state` 加载——但链仍只在 job 运行期间可访问。
 

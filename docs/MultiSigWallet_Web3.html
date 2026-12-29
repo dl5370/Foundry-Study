@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>多签钱包 Web3 dApp - MultiSigWallet</title>
+    <script src="./multisig-transactions.js"></script>
     <!-- ethers.js 库 - 多个 CDN 备选 -->
     <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
     <script src="https://unpkg.com/ethers@5.7.2/dist/ethers.umd.min.js"></script>
@@ -65,7 +66,7 @@
                 }
 
                 console.log('📝 正在加载 .env.deployed...');
-                const response = await fetch('../.env.deployed');
+                const response = await fetch('../.env.deployed', { cache: 'no-store' });
 
                 if (!response.ok) {
                     console.warn(`⚠️ .env.deployed 响应状态: ${response.status}`);
@@ -116,18 +117,6 @@
             }
         }
 
-        // 确保在 ethers 加载后再加载配置
-        async function initializeApp() {
-            await waitForEthers();
-            await loadDeploymentConfig();
-        }
-
-        // 在页面加载完后初始化
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initializeApp);
-        } else {
-            initializeApp();
-        }
     </script>
     <style>
         * {
@@ -146,165 +135,6 @@
         .container {
             max-width: 1400px;
             margin: 0 auto;
-        }
-
-        .header {
-            text-align: center;
-            color: white;
-            margin-bottom: 30px;
-        }
-
-        .header h1 {
-            font-size: 2.5em;
-            margin-bottom: 10px;
-            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
-        }
-
-        .header p {
-            font-size: 1.1em;
-            opacity: 0.9;
-        }
-
-        .connection-status {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            border-radius: 15px;
-            padding: 30px;
-            margin-bottom: 20px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
-            color: white;
-        }
-
-        .connection-status h2 {
-            color: white;
-            margin-bottom: 20px;
-        }
-
-        .account-card {
-            background: rgba(255, 255, 255, 0.95);
-            border-radius: 12px;
-            padding: 20px;
-            margin-bottom: 15px;
-            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
-        }
-
-        .account-card.connected {
-            border-left: 5px solid #10b981;
-        }
-
-        .account-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 15px;
-        }
-
-        .account-status {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .status-badge {
-            display: inline-block;
-            padding: 6px 12px;
-            border-radius: 20px;
-            font-size: 0.85em;
-            font-weight: bold;
-        }
-
-        .status-badge.connected {
-            background: #d1fae5;
-            color: #065f46;
-        }
-
-        .status-badge.disconnected {
-            background: #fee2e2;
-            color: #7f1d1d;
-        }
-
-        .account-info {
-            color: #333;
-            line-height: 1.8;
-        }
-
-        .account-info-row {
-            display: flex;
-            justify-content: space-between;
-            padding: 10px 0;
-            border-bottom: 1px solid #e5e7eb;
-        }
-
-        .account-info-row:last-child {
-            border-bottom: none;
-        }
-
-        .account-label {
-            font-weight: 600;
-            color: #667eea;
-        }
-
-        .account-value {
-            color: #333;
-            word-break: break-all;
-            text-align: right;
-            max-width: 50%;
-        }
-
-        .balance-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 10px;
-            margin-top: 15px;
-        }
-
-        .balance-item {
-            background: #f3f4f6;
-            border-radius: 8px;
-            padding: 15px;
-            text-align: center;
-        }
-
-        .balance-item.eth {
-            border-left: 4px solid #f6ad55;
-        }
-
-        .balance-item.token {
-            border-left: 4px solid #667eea;
-        }
-
-        .balance-label {
-            font-size: 0.9em;
-            color: #6b7280;
-            margin-bottom: 8px;
-        }
-
-        .balance-value {
-            font-size: 1.4em;
-            font-weight: bold;
-            color: #1f2937;
-        }
-
-        .balance-unit {
-            font-size: 0.8em;
-            color: #9ca3af;
-            margin-top: 4px;
-        }
-
-        .connection-status .state-item {
-            background: rgba(255, 255, 255, 0.15);
-            border-left: none;
-            color: white;
-            margin: 10px 0;
-            padding: 12px;
-            border-radius: 6px;
-        }
-
-        .connection-status .state-label {
-            color: rgba(255, 255, 255, 0.9);
-        }
-
-        .connection-status .state-value {
-            color: #fef3c7;
         }
 
         .main-grid {
@@ -922,132 +752,108 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="./multisig-flow.css">
+    <script src="./multisig-flow.js"></script>
 </head>
 <body>
     <div class="container">
-        <!-- Header -->
-        <div class="header">
-            <h1>🔐 多签钱包 Web3 dApp</h1>
-            <p>MultiSigWallet - 真实区块链交互</p>
+        <header class="topbar">
+            <h1><svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <path d="M16 2 29 9v14l-13 7L3 23V9z" fill="#193456"/>
+                <path d="m9 16 5 5 9-10" stroke="#5ce2ba" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>多签钱包</h1>
+            <nav><a href="#flow">全景</a><a href="#operate">交易操作</a><a href="#records">交易列表</a><a href="#logs">日志</a></nav>
+            <button id="theme" onclick="switchTheme()">深色模式</button>
+            <span id="accountNetwork">等待连接</span>
+            <button class="btn-primary" id="connectBtn" onclick="connectWallet()">连接 MetaMask</button>
+        </header>
+        <details class="settings">
+            <summary>账户、合约配置与诊断</summary>
+            <div class="settingsBody">
+                <div>当前账户 <code id="accountAddress">未连接</code></div>
+                <div>账户余额 <b id="ethBalance">—</b> ETH · <b id="tokenBalance">—</b> MTK</div>
+                <p>合约地址来自本地部署配置。重新部署后可重新读取配置。</p>
+                <div class="input-group"><label for="walletAddress">MultiSigWallet 钱包地址</label><input id="walletAddress" readonly></div>
+                <div class="input-group"><label for="tokenAddress">MockERC20 代币合约地址</label><input id="tokenAddress" readonly></div>
+                <button class="btn-primary" onclick="reloadDeployment()">重新加载合约</button>
+                <button class="btn-secondary" id="refreshBalanceBtn" onclick="refreshBalances()" style="display:none">刷新余额</button>
+                <button class="btn-secondary" id="retryBtn" onclick="retryDetectMetaMask()">重新检查 MetaMask</button>
+                <button class="btn-secondary" id="diagBtn" onclick="runDiagnostics()">运行诊断</button>
+            </div>
+        </details>
+        <div class="summaryRow">
+            <div>所有者<b id="ownerCount">—</b></div>
+            <div>签名门槛<b id="requiredSigs">—</b></div>
+            <div>提案总数<b id="txCount">—</b></div>
+            <div>待确认<b id="pendingCount">—</b></div>
+            <div>可执行<b id="readyCount">—</b></div>
+            <div>已执行<b id="doneCount">—</b></div>
+            <div>钱包余额 · MTK<b id="walletBalance">—</b></div>
+            <div>当前账户 · MTK<b id="userBalance">—</b></div>
+            <button class="btn-secondary" onclick="refreshState()">刷新状态</button>
         </div>
-
-        <!-- Connection Status -->
-        <div class="connection-status">
-            <h2>🔌 MetaMask 连接状态</h2>
-
-            <!-- Account Card -->
-            <div class="account-card" id="accountCard">
-                <div class="account-header">
-                    <div class="account-status">
-                        <span id="accountStatusIcon">❌</span>
-                        <span id="accountStatusText">未连接</span>
-                    </div>
-                    <span class="status-badge disconnected" id="statusBadge">未连接</span>
-                </div>
-
-                <div class="account-info" id="accountInfo" style="display: none;">
-                    <div class="account-info-row">
-                        <span class="account-label">📍 账户地址:</span>
-                        <span class="account-value" id="accountAddress">-</span>
-                    </div>
-                    <div class="account-info-row">
-                        <span class="account-label">🌐 网络:</span>
-                        <span class="account-value" id="accountNetwork">-</span>
-                    </div>
-
-                    <div class="balance-grid">
-                        <div class="balance-item eth">
-                            <div class="balance-label">ETH 余额</div>
-                            <div class="balance-value" id="ethBalance">-</div>
-                            <div class="balance-unit">Ethereum</div>
-                        </div>
-                        <div class="balance-item token">
-                            <div class="balance-label">代币余额</div>
-                            <div class="balance-value" id="tokenBalance">-</div>
-                            <div class="balance-unit">MockERC20</div>
-                        </div>
-                    </div>
-
-                    <!-- 合约地址显示 -->
-                    <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1);">
-                        <div class="account-info-row">
-                            <span class="account-label">🔐 多签钱包:</span>
-                            <span class="account-value" id="multiSigDisplay" style="font-size: 0.75em; word-break: break-all; font-family: monospace;">-</span>
-                        </div>
-                        <div class="account-info-row">
-                            <span class="account-label">💰 代币合约:</span>
-                            <span class="account-value" id="tokenDisplay" style="font-size: 0.75em; word-break: break-all; font-family: monospace;">-</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Buttons -->
-            <button class="btn-primary" id="connectBtn" onclick="connectWallet()">🦊 连接 MetaMask</button>
-            <button class="btn-secondary" id="refreshBalanceBtn" onclick="refreshBalances()" style="margin-top: 10px; background: rgba(255,255,255,0.2); color: white; display: none;">🔄 刷新余额</button>
-            <button class="btn-secondary" id="retryBtn" onclick="retryDetectMetaMask()" style="margin-top: 10px; background: rgba(255,255,255,0.2); color: white;">🔄 重新检查 MetaMask</button>
-            <button class="btn-secondary" id="diagBtn" onclick="runDiagnostics()" style="margin-top: 10px; background: rgba(255,255,255,0.2); color: white;">🔧 运行诊断</button>
-        </div>
-
-        <!-- Configuration -->
-        <div class="card full-width">
-            <h2>⚙️ 合约配置</h2>
-            <div class="info-box">
-                <strong>📝 说明:</strong> 部署合约后，在下方填入合约地址
-            </div>
-            <div class="input-group">
-                <label>MultiSigWallet 合约地址:</label>
-                <input type="text" id="walletAddress" placeholder="0x...">
-            </div>
-            <div class="input-group">
-                <label>MockERC20 代币地址:</label>
-                <input type="text" id="tokenAddress" placeholder="0x...">
-            </div>
-            <button class="btn-success" onclick="loadContracts()">加载合约</button>
-        </div>
-
-        <!-- Main Content -->
         <div class="main-grid">
-            <!-- Left Column: Wallet State -->
-            <div class="card">
-                <h2>💼 钱包状态</h2>
+            <section id="lifecycle" class="card full-width">
+                <div class="lifeHead"><b>本账户交易进度</b><span id="lifeText" role="status">等待操作</span><small id="lifeTime"></small></div>
+                <ol id="life"><li>构造请求</li><li>钱包签名</li><li>广播</li><li>等待打包</li><li>合约执行</li><li>收到回执</li><li>同步页面</li></ol>
+                <div class="lifeHead"><code id="liveHash"></code><span id="liveFee"></span></div>
+                <div id="openTransactions"></div>
+            </section>
+            <section id="flow" aria-label="多签交互全景">
+                <header>
+                    <h2>多签交互全景</h2>
+                    <label>提案<select id="flowId" disabled onchange="selectTransaction(Number(this.value))"></select></label>
+                    <button id="live" onclick="flow.follow()">跟随最新</button>
+                </header>
+                <div class="bar"><span id="flowMode">等待加载合约</span><small id="flowNetwork"></small><small id="copyHint">点击完整地址复制</small></div>
+                <div class="roles">
+                    <div><b>MetaMask · 小狐狸</b><small>管理账户签名，向节点广播交易</small><span id="request" role="status">等待操作</span></div>
+                    <div><b id="accountRole">当前账户 · EOA</b><small>发起调用，支付网络费</small><code id="activeAddress"></code></div>
+                    <div><b>多签钱包 · MultiSigWallet</b><small>钱包地址即合约地址，记录提案与确认</small><code id="contractAddress"></code></div>
+                    <div><b>代币合约 · MockERC20</b><small>记录 MTK 余额，执行 transfer 记账</small><code id="assetAddress"></code></div>
+                </div>
+                <div class="map">
+                    <div><small>所有者 · 各自签名确认</small><div id="ownersMap"></div></div>
+                    <div class="edge" id="votesEdge"><span id="votes"></span><i></i>确认 / 撤销</div>
+                    <div class="node" id="vault"><small id="vaultAddr">多签钱包</small><strong id="funds">—</strong>
+                        <div class="meter" id="meter"></div><b id="phase">等待数据</b></div>
+                    <div class="edge" id="payment"><span id="amount"></span><i></i><span id="sent">未划转</span></div>
+                    <div class="node" id="target"><small id="destination">收款方</small><strong id="received">—</strong><code id="destAddr"></code></div>
+                </div>
+                <div class="chartHead">
+                    <b>链上变化</b>
+                    <div id="trendLegend"><span class="fundLine">钱包 MTK</span><span class="recvLine">收款方 MTK</span><span class="voteLine">确认数</span></div>
+                    <select aria-label="图表指标" id="metric" onchange="flow.selectMetric(this.value)">
+                        <option value="balances">MTK 与确认数</option><option value="gas">Gas 用量</option>
+                        <option value="price">实际单价 · Gwei</option><option value="fee">单笔费用 · ETH</option>
+                        <option value="total">提案累计费用 · ETH</option><option value="nonce">发送者 Nonce</option>
+                        <option value="elapsed">观测耗时 · 秒</option><option value="walletEth">钱包 ETH</option>
+                        <option value="accountEth">当前账户 ETH</option>
+                    </select>
+                </div>
+                <div id="trendScroll"><div id="trend"></div></div>
+                <div id="comparison"></div>
+                <div class="receiptLine"><small id="feeSummary"></small><button onclick="document.getElementById('drawer').showModal()">交易详情 ↗</button></div>
+                <p id="impact" aria-live="polite"></p>
+                <div id="steps" aria-label="点选事件回看链上变化"></div>
+                <footer><small id="proof"></small><small>点选步骤回看 · 不发送交易</small></footer>
+            </section>
 
-                <h3>钱包基本信息</h3>
-                <div class="state-item">
-                    <span class="state-label">所有者数量:</span>
-                    <span class="state-value" id="ownerCount">-</span>
+            <aside id="toolsPanel">
+            <div class="card" id="noncePanel">
+                <div class="lifeHead"><b>Nonce 诊断</b><button class="btn-secondary" onclick="refreshState()">刷新</button></div>
+                <div class="nonceGrid">
+                    <div>链上下一序号<b id="nextNonce">—</b></div><div>节点 pending<b id="pendingNonce">—</b></div>
+                    <div>钱包 pending<b id="walletNonce">—</b></div>
+                    <div>本页最近发送<b id="sentNonce">—</b></div><div>序号缺口<b id="nonceGap">—</b></div>
                 </div>
-                <div class="state-item">
-                    <span class="state-label">所需签名:</span>
-                    <span class="state-value" id="requiredSigs">-</span>
-                </div>
-                <div class="state-item">
-                    <span class="state-label">交易总数:</span>
-                    <span class="state-value" id="txCount">-</span>
-                </div>
-
-                <h3>代币余额</h3>
-                <div class="balance-display">
-                    <div class="balance-item">
-                        <div class="balance-label">钱包</div>
-                        <div class="balance-value" id="walletBalance">-</div>
-                        <div class="balance-label">MTK</div>
-                    </div>
-                    <div class="balance-item">
-                        <div class="balance-label">当前账户</div>
-                        <div class="balance-value" id="userBalance">-</div>
-                        <div class="balance-label">MTK</div>
-                    </div>
-                </div>
-
-                <button class="btn-primary" onclick="refreshState()">🔄 刷新状态</button>
+                <p id="nonceAdvice">连接后自动查询</p>
             </div>
-
-            <!-- Right Column: Transaction Operations -->
-            <div class="card">
-                <h2>💰 交易操作</h2>
-
-                <h3>提交新交易</h3>
+            <button hidden id="historyNotice" onclick="flow.follow()">历史回看中 · 返回最新后操作</button>
+            <div id="actionPanel">
+            <div class="card" id="operate">
+                <h2>提交新提案</h2>
+                <div class="proposalFields">
 
                 <!-- 地址选择：二级级联 -->
                 <div class="input-group">
@@ -1086,18 +892,19 @@
                         <option value="">-- 先选择金额类型 --</option>
                     </select>
                     <div class="custom-input-wrapper" id="amountCustomWrapper">
-                        <input type="number" id="transferAmount" placeholder="输入自定义金额" style="margin-top: 10px;">
+                        <input type="text" inputmode="decimal" id="transferAmount" placeholder="输入自定义金额" style="margin-top: 10px;">
                     </div>
                 </div>
 
-                <button class="btn-success" onclick="submitTransaction()">📤 提交交易</button>
+                </div>
+                <button class="btn-success" id="submitBtn" disabled onclick="submitTransaction()">提交提案</button>
 
-                <h3>查询交易</h3>
+                <details><summary>按交易 ID 查询详情</summary>
                 <div class="input-group">
                     <label>交易 ID:</label>
                     <input type="number" id="queryTxId" placeholder="0" value="0">
                 </div>
-                <button class="btn-primary" onclick="queryTransaction()">🔍 查询交易</button>
+                <button class="btn-primary" onclick="queryTransaction()">查询交易</button>
 
                 <div id="txDetails" class="transaction-details" style="display: none;">
                     <p><strong>交易详情:</strong></p>
@@ -1107,18 +914,20 @@
                     <p><strong>已执行:</strong> <span id="detailExecuted"></span></p>
                     <p><strong>可执行:</strong> <span id="detailReady"></span></p>
                 </div>
+                </details>
             </div>
 
             <!-- Confirmation Process -->
-            <div class="card full-width">
-                <h2>✍️ 确认 & 执行</h2>
+            <div class="card" id="actions">
+                <h2>确认与执行</h2>
+                <p>每位所有者各确认一次。达到门槛后，任意所有者可执行。</p>
 
                 <div class="input-group">
                     <label>选择交易 ID:</label>
-                    <input type="number" id="actionTxId" placeholder="0" value="0" onchange="loadTransactionDetails()">
+                    <input type="number" min="0" step="1" id="actionTxId" placeholder="0" value="0" oninput="loadTransactionDetails()" onchange="if(proposalId(this.value) < Number(lastWalletState?.state.txCount)) flow.follow(Number(this.value))">
                 </div>
 
-                <!-- Transaction Details Preview -->
+                <div id="actionHint" role="status">等待加载</div>
                 <div id="txDetailsPreview" class="card" style="background: #f0f4ff; margin: 15px 0; display: none;">
                     <h3 style="margin-top: 0; color: #667eea;">📊 交易详情预览</h3>
                     <div class="state-item">
@@ -1147,9 +956,9 @@
                 </div>
 
                 <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-                    <button class="btn-success" onclick="confirmTx()">✅ 确认交易</button>
-                    <button class="btn-danger" onclick="revokeTx()">❌ 撤销确认</button>
-                    <button class="btn-warning" onclick="executeTx()">⚡ 执行交易</button>
+                    <button class="btn-success" id="confirmBtn" disabled onclick="confirmTx()">确认交易</button>
+                    <button class="btn-danger" id="revokeBtn" disabled onclick="revokeTx()">撤销确认</button>
+                    <button class="btn-warning" id="executeBtn" disabled onclick="executeTx()">执行交易</button>
                 </div>
 
                 <div id="thresholdNotification" class="notification warning" style="display: none;">
@@ -1157,10 +966,16 @@
                 </div>
             </div>
 
+            </div>
+            </aside>
+            <dialog id="drawer"><button onclick="this.closest('dialog').close()">关闭</button><h2>链上交易详情</h2>
+                <dl id="receiptFields"></dl><small>耗时从本页收到广播哈希起算。历史交易可能没有观测记录。区块后的 ETH 余额包含同一区块其他操作。</small>
+            </dialog>
             <!-- Pending Transactions List -->
-            <div class="card full-width">
-                <h2>📋 待处理交易列表</h2>
-                <button class="btn-primary" onclick="refreshTransactionsList()" style="margin-bottom: 10px;">🔄 刷新列表</button>
+            <div class="card full-width" id="records">
+                <h2>交易列表</h2>
+                <button class="btn-primary" onclick="refreshState()" style="margin-bottom: 10px;">刷新列表</button>
+                <div class="pager"><button id="prevPage" onclick="changePage(-1)">上一页</button><span id="pageInfo"></span><button id="nextPage" onclick="changePage(1)">下一页</button></div>
                 <div id="transactionsList" style="overflow-x: auto;">
                     <div style="color: #999; text-align: center; padding: 20px;">
                         加载中...
@@ -1169,9 +984,14 @@
             </div>
 
             <!-- Event Log -->
-            <div class="card full-width">
-                <h2>📝 事件日志</h2>
-                <button class="btn-primary" onclick="clearLog()">🗑️ 清空日志</button>
+            <div class="card full-width" id="logs">
+                <h2>事件日志</h2>
+                <select id="logFilter" aria-label="筛选日志" onchange="updateEventLog()">
+                    <option value="main">重要动态</option><option value="all">全部</option>
+                    <option value="tx">交易</option><option value="event">链上事件</option>
+                    <option value="error">异常</option><option value="debug">调试与诊断</option>
+                </select>
+                <button class="btn-primary" onclick="clearLog()">清空日志</button>
                 <div id="eventLog" style="max-height: 300px; overflow-y: auto; margin-top: 10px;">
                     <div style="color: #999; text-align: center; padding: 20px;">
                         等待事件...
@@ -1270,6 +1090,7 @@
         ];
 
         const ERC20_ABI = [
+            "event Transfer(address indexed from, address indexed to, uint256 value)",
             "function name() view returns (string)",
             "function symbol() view returns (string)",
             "function balanceOf(address) view returns (uint256)",
@@ -1305,7 +1126,16 @@
 
         // Diagnostic function for debugging
         async function runDiagnostics() {
+            document.getElementById('logFilter').value = 'all';
             addLog('诊断', '=== 开始系统诊断 ===');
+
+            if (provider && currentAccount) {
+                try {
+                    await diagnoseNonce(provider, currentAccount, addLog);
+                } catch (error) {
+                    addLog('诊断', `查询 Nonce 失败：${error.message}`);
+                }
+            }
 
             // 检查 ethers.js
             if (typeof ethers !== 'undefined') {
@@ -1383,6 +1213,7 @@
 
             addLog('系统', '✅ ethers.js 已加载');
 
+            await loadDeploymentConfig();
             // 显示配置中的合约地址
             if (deploymentConfig.multiSigAddress && deploymentConfig.tokenAddress) {
                 updateContractAddressDisplay(deploymentConfig.multiSigAddress, deploymentConfig.tokenAddress);
@@ -1609,20 +1440,8 @@ D. 最后方案：
 
         // 更新页面上显示的合约地址
         function updateContractAddressDisplay(walletAddr, tokenAddr) {
-            // 如果页面上有显示地址的元素，就更新它们
-            const multiSigDisplay = document.getElementById('multiSigDisplay');
-            const tokenDisplay = document.getElementById('tokenDisplay');
-
-            if (multiSigDisplay) {
-                multiSigDisplay.textContent = walletAddr || '-';
-                multiSigDisplay.title = walletAddr; // 鼠标悬停时显示完整地址
-            }
-            if (tokenDisplay) {
-                tokenDisplay.textContent = tokenAddr || '-';
-                tokenDisplay.title = tokenAddr; // 鼠标悬停时显示完整地址
-            }
-
-            addLog('系统', `📋 合约地址已显示`);
+            document.getElementById('walletAddress').value = walletAddr || '';
+            document.getElementById('tokenAddress').value = tokenAddr || '';
         }
 
         async function connectWallet() {
@@ -1806,6 +1625,12 @@ D. 最后方案：
             }
         }
 
+        async function reloadDeployment() {
+            await loadDeploymentConfig();
+            updateContractAddressDisplay(deploymentConfig.multiSigAddress, deploymentConfig.tokenAddress);
+            await loadContracts();
+        }
+
         async function loadContracts() {
             try {
                 if (!signer) {
@@ -1850,6 +1675,8 @@ D. 最后方案：
                 addLog('系统', '正在加载合约...');
 
                 // Load contracts
+                // 重载配置前解除旧合约监听，否则一次确认会重复触发日志和刷新。
+                walletContract?.removeAllListeners();
                 walletContract = new ethers.Contract(walletAddr, MULTISIG_ABI, signer);
                 tokenContract = new ethers.Contract(tokenAddr, ERC20_ABI, signer);
 
@@ -1884,7 +1711,7 @@ D. 最后方案：
                     loadOwnerAddresses();
                 }, 800);
 
-                alert('合约加载成功！');
+
 
             } catch (error) {
                 console.error('loadContracts error:', error);
@@ -1910,28 +1737,28 @@ D. 最后方案：
             walletContract.on("ConfirmationThresholdReached", (txId, numConfirmations) => {
                 addLog('事件', `🔔 交易 #${txId} 已达到阈值! (${numConfirmations} 个确认)`);
                 showNotification(`交易 #${txId} 已达到阈值，可以执行了！`);
-                refreshState();
+                refreshFromEvent();
             });
 
             // Listen for other events
             walletContract.on("SubmitTransaction", (txId, token, to, value, data) => {
                 addLog('事件', `✅ 新交易已提交 #${txId} (发送 ${ethers.utils.formatEther(value)} MTK 到 ${to})`);
-                refreshState();
+                refreshFromEvent();
             });
 
             walletContract.on("ConfirmTransaction", (owner, txId) => {
                 addLog('事件', `👤 ${owner.substring(0, 6)}... 确认了交易 #${txId}`);
-                refreshState();
+                refreshFromEvent();
             });
 
             walletContract.on("RevokeConfirmation", (owner, txId) => {
                 addLog('事件', `↩️ ${owner.substring(0, 6)}... 撤销了交易 #${txId} 的确认`);
-                refreshState();
+                refreshFromEvent();
             });
 
             walletContract.on("ExecuteTransaction", (txId) => {
                 addLog('事件', `⚡ 交易 #${txId} 已执行`);
-                refreshState();
+                refreshFromEvent();
             });
 
             // 启动自动刷新机制
@@ -1945,127 +1772,143 @@ D. 最后方案：
                 clearInterval(refreshInterval);
             }
 
-            // 每 5 秒刷新一次状态
+            // 签名或等待回执可能耗时很久，保持轮询才能看到其他所有者操作后的状态。
             refreshInterval = setInterval(() => {
-                refreshState();
+                if (!document.hidden) refreshState(true);
             }, 5000);
 
             addLog('系统', '✅ 已启动自动刷新 (每 5 秒)');
         }
 
-        // 停止自动刷新
-        function stopAutoRefresh() {
-            if (refreshInterval) {
-                clearInterval(refreshInterval);
-                refreshInterval = null;
-                addLog('系统', '⏸️ 已停止自动刷新');
-            }
+        let lastWalletState;
+        let lastRefreshError;
+        let refreshVersion = 0;
+        let eventRefreshTimer;
+        // 一次确认可能同时产生 ConfirmTransaction 和 ThresholdReached，合并同批事件。
+        function refreshFromEvent() {
+            clearTimeout(eventRefreshTimer);
+            eventRefreshTimer = setTimeout(() => {
+                if (!document.hidden) refreshState(true);
+            }, 150);
         }
+        let refreshing = false;
+        let lastHead;
+        let listPage = 0;
+        let readProposal = proposalReader();
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && walletContract) refreshState(true);
+        });
 
-        async function refreshState() {
+        async function refreshState(automatic = false) {
+            if (automatic && refreshing) return;
+            refreshing = true;
+            const version = ++refreshVersion;
+            const wallet = walletContract;
+            const token = tokenContract;
+            const account = currentAccount;
             try {
-                // 详细检查合约初始化状态
-                if (!walletContract) {
-                    addLog('调试', '❌ walletContract 未初始化');
-                    addLog('调试', `deploymentConfig.multiSigAddress: ${deploymentConfig.multiSigAddress}`);
+                if (!wallet || !token || !account) {
+                    if (!automatic) addLog('提示', '请先连接账户并加载合约');
                     return;
                 }
-                if (!tokenContract) {
-                    addLog('调试', '❌ tokenContract 未初始化');
-                    addLog('调试', `deploymentConfig.tokenAddress: ${deploymentConfig.tokenAddress}`);
+                // 区块号可能在 Anvil 重启后重复，用哈希判定是否真的是同一份状态。
+                const head = await wallet.provider.getBlock('latest');
+                if (version !== refreshVersion) return;
+                const previous = lastWalletState;
+                const same = previous?.wallet === wallet && previous.account === account;
+                if (automatic && same && lastHead?.hash === head.hash && !lastRefreshError) {
+                    // 交易池变化不一定产生新区块。仅在有待处理哈希时核对序号和回执。
+                    if (monitor.waiting()) await monitor.sync(wallet,account,head.number);
                     return;
                 }
-                if (!currentAccount) {
-                    addLog('调试', '❌ currentAccount 未设置');
-                    return;
+                let reset = !previous || previous.wallet !== wallet || (lastHead && lastHead.hash !== head.hash &&
+                    (head.number <= lastHead.number || (head.number === lastHead.number+1 && head.parentHash !== lastHead.hash)));
+                if(!reset && lastHead && head.number>lastHead.number+1) {
+                    const anchor=await wallet.provider.getBlock(lastHead.number);
+                    reset=anchor?.hash!==lastHead.hash;
                 }
-
-                addLog('调试', '正在刷新合约状态...');
-                addLog('调试', `walletContract.address: ${walletContract.address}`);
-                addLog('调试', `tokenContract.address: ${tokenContract.address}`);
-
-                // Get wallet info
-                addLog('调试', '调用 getOwners()...');
-                const owners = await walletContract.getOwners();
-                addLog('调试', `✓ getOwners() 成功，获得 ${owners.length} 个所有者`);
-
-                addLog('调试', '调用 required()...');
-                const required = await walletContract.required();
-                addLog('调试', `✓ required() 成功：${required}`);
-
-                addLog('调试', '调用 getTransactionCount()...');
-                const txCount = await walletContract.getTransactionCount();
-                addLog('调试', `✓ getTransactionCount() 成功：${txCount}`);
-
-                // 缓存 required 值，供错误处理函数使用
+                if (reset) { readProposal = proposalReader(); listPage = 0; }
+                const at = {blockTag:head.number};
+                const [owners, required, count, balance, personal] = await Promise.all([
+                    wallet.getOwners(at), wallet.required(at), wallet.getTransactionCount(at),
+                    token.balanceOf(wallet.address,at), token.balanceOf(account,at)
+                ]);
+                if (version !== refreshVersion || wallet !== walletContract || token !== tokenContract || account !== currentAccount) return;
                 cachedRequiredSignatures = required;
-
-                document.getElementById('ownerCount').textContent = owners.length;
-                document.getElementById('requiredSigs').textContent = `${required} of ${owners.length}`;
-                document.getElementById('txCount').textContent = txCount.toString();
-
-                // Get balances
-                addLog('调试', `调用 balanceOf(${walletContract.address})...`);
-                const walletBalance = await tokenContract.balanceOf(walletContract.address);
-                addLog('调试', `✓ 钱包余额: ${ethers.utils.formatEther(walletBalance)}`);
-
-                addLog('调试', `调用 balanceOf(${currentAccount})...`);
-                const userBalance = await tokenContract.balanceOf(currentAccount);
-                addLog('调试', `✓ 用户余额: ${ethers.utils.formatEther(userBalance)}`);
-
-                document.getElementById('walletBalance').textContent = ethers.utils.formatEther(walletBalance);
-                document.getElementById('userBalance').textContent = ethers.utils.formatEther(userBalance);
-
-                addLog('刷新', '✅ 状态已更新');
-
-                // 刷新交易列表
-                await refreshTransactionsList();
-
+                const state = {
+                    ownerCount: String(owners.length),
+                    requiredSigs: `${required} / ${owners.length}`,
+                    txCount: count.toString(),
+                    walletBalance: ethers.utils.formatEther(balance),
+                    userBalance: ethers.utils.formatEther(personal)
+                };
+                const labels = {
+                    ownerCount: '所有者数量', requiredSigs: '签名要求', txCount: '交易总数',
+                    walletBalance: '钱包余额 (MTK)', userBalance: '账户余额 (MTK)'
+                };
+                const changes = [];
+                for (const [id, value] of Object.entries(state)) {
+                    document.getElementById(id).textContent = value;
+                    if (previous?.wallet === wallet && previous.account === account && previous.state[id] !== value) {
+                        changes.push(`${labels[id]}: ${previous.state[id]} → ${value}`);
+                    }
+                }
+                document.getElementById('tokenBalance').textContent = state.userBalance;
+                lastWalletState = { wallet, account, state, owners, required, block:head.number };
+                if (changes.length) addLog('刷新', changes.join('，'));
+                else if (!automatic || lastRefreshError || previous?.wallet !== wallet || previous.account !== account) {
+                    addLog('刷新', '✅ 状态已更新');
+                }
+                lastRefreshError = null;
+                // 先确定选中提案，再让预览和图表使用相同的 ID。避免绘图结束后再异步查一遍。
+                const target = flow.activeId(Number(count));
+                const field = document.getElementById('actionTxId');
+                if (target !== null && document.activeElement !== field) field.value = String(target);
+                await Promise.all([
+                    flow.refresh(wallet,token,account,Number(count),owners,required,head,reset),
+                    refreshTransactionsList(Number(count),required,head.number),
+                    loadTransactionDetails(),
+                    monitor.sync(wallet,account,head.number)
+                ]);
+                if (version === refreshVersion) {
+                    lastHead = head;
+                    monitor.synced(head.number);
+                }
             } catch (error) {
-                console.error('refreshState error:', error);
-                addLog('错误', `刷新状态失败: ${error.message}`);
-                addLog('调试', `错误代码: ${error.code}`);
-                addLog('调试', `错误名称: ${error.name}`);
-
-                // 特殊错误处理
-                if (error.message && error.message.includes('network')) {
-                    addLog('错误', '⚠️ 网络连接问题，请检查 RPC URL 是否正确');
+                if (!automatic || lastRefreshError !== error.message) {
+                    console.error('refreshState error:', error);
+                    addLog('错误', `刷新状态失败: ${error.message}`);
                 }
-                if (error.message && error.message.includes('invalid address')) {
-                    addLog('错误', '⚠️ 无效的合约地址格式');
-                }
-                if (error.message && error.message.includes('CALL_EXCEPTION')) {
-                    addLog('错误', '⚠️ 合约调用异常，可能是合约地址错误');
-                }
+                lastRefreshError = error.message;
+            } finally {
+                if (version === refreshVersion) refreshing = false;
             }
         }
 
-        // 刷新交易列表
-        async function refreshTransactionsList() {
+        let listVersion = 0;
+        async function changePage(delta) {
+            listPage += delta;
+            await refreshState();
+        }
+        async function refreshTransactionsList(txCount, required, block) {
+            const version = ++listVersion;
+            const listDiv = document.getElementById('transactionsList');
+            const page = proposalPage(txCount, listPage);
+            listPage = page.index;
+            document.getElementById('pageInfo').textContent = `第 ${page.index+1} / ${page.pages} 页 · 共 ${txCount} 条`;
+            document.getElementById('prevPage').disabled = !page.index;
+            document.getElementById('nextPage').disabled = page.index+1 >= page.pages;
+            if (!txCount) { listDiv.textContent = '暂无交易'; return; }
             try {
-                if (!walletContract) {
-                    return;
-                }
-
-                const txCount = await walletContract.getTransactionCount();
-                const required = await walletContract.required();
-                const listDiv = document.getElementById('transactionsList');
-
-                if (txCount === 0) {
-                    listDiv.innerHTML = '<div style="color: #999; text-align: center; padding: 20px;">暂无交易</div>';
-                    return;
-                }
-
-                let html = '<div style="display: grid; gap: 0;">';
-
-                // 反向遍历交易，显示最新的交易
-                for (let i = txCount - 1; i >= 0; i--) {
-                    try {
-                        const tx = await walletContract.getTransaction(i);
-                        const isReady = await walletContract.isTransactionReady(i);
-                        const confirmations = await walletContract.getConfirmations(i);
-
-                        const value = ethers.utils.formatEther(tx.value);
+                const wallet = walletContract;
+                const rows = await Promise.all(page.ids.map(i=>readProposal(wallet,i,block)));
+                if (version !== listVersion || wallet !== walletContract) return;
+                listDiv.innerHTML = rows.map((tx,index)=>{
+                        const i = page.ids[index];
+                        const votes = Number(tx.numConfirmations);
+                        const isReady = !tx.executed && votes >= Number(required);
+                        const value = tx.token === tokenContract.address ? ethers.utils.formatEther(tx.value)+' MTK' :
+                            tx.token === ethers.constants.AddressZero ? ethers.utils.formatEther(tx.value)+' ETH' : tx.value.toString()+' 最小单位';
                         const toAddress = tx.to.substring(0, 8) + '...' + tx.to.substring(tx.to.length - 6);
 
                         let statusClass = '';
@@ -2081,19 +1924,19 @@ D. 最后方案：
                             statusText = '⏳ 待确认';
                         }
 
-                        const confirmationPercent = required > 0 ? (confirmations.length / required) * 100 : 0;
+                        const confirmationPercent = required > 0 ? (votes / required) * 100 : 0;
 
-                        html += `
+                        return `
                             <div class="transaction-row ${statusClass}" onclick="selectTransaction(${i})">
                                 <div class="tx-id">#${i}</div>
                                 <div class="tx-info">
                                     <div class="tx-address">📍 ${toAddress}</div>
-                                    <div class="tx-amount">💰 ${value} MTK</div>
+                                    <div class="tx-amount">💰 ${value}</div>
                                 </div>
-                                <div class="tx-confirmations">${confirmations.length}/${required}</div>
+                                <div class="tx-confirmations">${votes}/${required}</div>
                                 <div>
                                     <div class="progress-bar" style="background: #e0e0e0; border-radius: 4px; overflow: hidden; height: 20px;">
-                                        <div style="width: ${confirmationPercent}%; background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); height: 100%; transition: width 0.3s ease;"></div>
+                                        <div style="width: ${Math.min(100,confirmationPercent)}%; background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); height: 100%; transition: width 0.3s ease;"></div>
                                     </div>
                                 </div>
                                 <div>
@@ -2103,112 +1946,70 @@ D. 最后方案：
                                 </div>
                             </div>
                         `;
-                    } catch (error) {
-                        console.error(`Error loading transaction ${i}:`, error);
-                    }
-                }
-
-                html += '</div>';
-                listDiv.innerHTML = html;
-
+                }).join('');
             } catch (error) {
-                console.error('Error refreshing transactions list:', error);
-                document.getElementById('transactionsList').innerHTML = '<div style="color: red; text-align: center; padding: 20px;">加载失败: ' + error.message + '</div>';
+                if (version === listVersion) listDiv.textContent = '加载失败：'+error.message;
             }
         }
 
-        // 选择交易（点击列表中的交易时）
-        function selectTransaction(txId) {
-            document.getElementById('actionTxId').value = txId;
-            loadTransactionDetails();
+        function selectTransaction(id) {
+            document.getElementById('actionTxId').value = id;
+            flow.follow(id);
         }
 
-        // 加载交易详情预览
+        let previewVersion = 0;
+        function disableActions(reason) {
+            for (const id of ['confirmBtn','revokeBtn','executeBtn']) {
+                const btn = document.getElementById(id);
+                btn.disabled = true;
+                btn.title = reason;
+            }
+            document.getElementById('actionHint').textContent = reason;
+        }
+        // 错误提示使用单独的容器。覆盖预览 innerHTML 会连同后续需要的字段一起删掉。
         async function loadTransactionDetails() {
+            const version = ++previewVersion;
+            const el = id=>document.getElementById(id);
+            const id = proposalId(el('actionTxId').value.trim());
+            const preview = el('txDetailsPreview');
+            preview.style.display = 'none';
+            disableActions('正在核对提案…');
+            const info = lastWalletState;
+            if (!info || info.wallet !== walletContract) return disableActions('请先加载钱包');
+            const owner = info.owners.some(a=>a.toLowerCase()===currentAccount.toLowerCase());
+            el('submitBtn').disabled = !owner;
+            el('submitBtn').title = owner?'':'仅所有者能提交提案';
+            if (!Number.isSafeInteger(id) || id >= Number(info.state.txCount)) {
+                return disableActions(Number(info.state.txCount)?'请输入已存在的提案 ID':'暂无提案，请先提交');
+            }
             try {
-                if (!walletContract) {
-                    return;
+                const [tx,confirmed] = await Promise.all([
+                    readProposal(info.wallet,id,info.block),
+                    info.wallet.getConfirmations(id,{blockTag:info.block})
+                ]);
+                if (version !== previewVersion || info !== lastWalletState) return;
+                const voted = confirmed.some(a=>a.toLowerCase()===currentAccount.toLowerCase());
+                const required = Number(info.required);
+                const ready = confirmed.length >= required;
+                el('previewTo').textContent = tx.to;
+                el('previewValue').textContent = ethers.utils.formatEther(tx.value)+' '+(tx.token===tokenContract.address?'MTK':tx.token===ethers.constants.AddressZero?'ETH':'其他代币');
+                el('previewConfirmations').textContent = confirmed.length;
+                el('previewRequired').textContent = required;
+                el('previewExecuted').textContent = tx.executed?'已执行':ready?'可执行':'待确认';
+                el('confirmationProgress').style.width = Math.min(100,confirmed.length/required*100)+'%';
+                el('confirmationProgress').textContent = confirmed.length+'/'+required;
+                preview.style.display = 'block';
+                if (tx.executed || !owner) return disableActions(tx.executed?'已执行，不能再操作':'仅所有者可以操作');
+                el('actionHint').textContent = (voted?'你已确认':'你尚未确认')+' · '+(ready?'已达到门槛':'还需 '+(required-confirmed.length)+' 票');
+                for (const [key,reason] of Object.entries({
+                    confirmBtn:voted?'不能重复确认':'', revokeBtn:voted?'':'你还没有确认',
+                    executeBtn:ready?'':'未达到确认门槛'
+                })) {
+                    el(key).disabled = !!reason;
+                    el(key).title = reason;
                 }
-
-                const txIdStr = document.getElementById('actionTxId').value.trim();
-                if (!txIdStr || txIdStr === '') {
-                    document.getElementById('txDetailsPreview').style.display = 'none';
-                    return;
-                }
-
-                const txId = parseInt(txIdStr, 10);
-                if (isNaN(txId) || txId < 0) {
-                    document.getElementById('txDetailsPreview').style.display = 'none';
-                    return;
-                }
-
-                // 先检查交易是否存在
-                const txCount = await walletContract.getTransactionCount();
-                if (txId >= txCount) {
-                    document.getElementById('txDetailsPreview').innerHTML =
-                        `<div style="color: #ff6b6b; text-align: center; padding: 16px; background: rgba(255, 107, 107, 0.1); border-radius: 8px;">
-                            ❌ 交易 #${txId} 不存在<br/>
-                            <small style="color: #999;">当前共有 ${txCount} 笔交易 (ID: 0-${txCount - 1})</small>
-                        </div>`;
-                    document.getElementById('txDetailsPreview').style.display = 'block';
-                    return;
-                }
-
-                const tx = await walletContract.getTransaction(txId);
-                const isReady = await walletContract.isTransactionReady(txId);
-                const confirmations = await walletContract.getConfirmations(txId);
-                const required = await walletContract.required();
-
-                const value = ethers.utils.formatEther(tx.value);
-                const toAddress = tx.to;
-
-                // 更新预览
-                document.getElementById('previewTo').textContent = toAddress;
-                document.getElementById('previewValue').textContent = `${value} MTK`;
-                document.getElementById('previewConfirmations').textContent = confirmations.length;
-                document.getElementById('previewRequired').textContent = required;
-                document.getElementById('previewExecuted').textContent = tx.executed ? '✅ 已执行' : '❌ 未执行';
-
-                // 更新进度条
-                const confirmationPercent = required > 0 ? (confirmations.length / required) * 100 : 0;
-                const progressFill = document.getElementById('confirmationProgress');
-                progressFill.style.width = confirmationPercent + '%';
-                progressFill.textContent = `${confirmations.length}/${required}`;
-
-                // 更新进度条颜色
-                if (tx.executed) {
-                    progressFill.style.background = '#10b981';
-                } else if (isReady) {
-                    progressFill.style.background = '#f59e0b';
-                } else {
-                    progressFill.style.background = 'linear-gradient(90deg, #667eea 0%, #764ba2 100%)';
-                }
-
-                document.getElementById('txDetailsPreview').style.display = 'block';
-
-                addLog('查询', `已加载交易 #${txId} 的详情`);
-
             } catch (error) {
-                console.error('Error loading transaction details:', error);
-
-                let errorMsg = error.message;
-
-                // 特殊处理 Panic 错误
-                if (error.errorName === 'Panic') {
-                    const txIdStr = document.getElementById('actionTxId').value.trim();
-                    errorMsg = `交易 #${txIdStr} 不存在或已被删除`;
-                } else if (error.reason) {
-                    errorMsg = error.reason;
-                }
-
-                document.getElementById('txDetailsPreview').innerHTML =
-                    `<div style="color: #ff6b6b; text-align: center; padding: 16px; background: rgba(255, 107, 107, 0.1); border-radius: 8px;">
-                        ❌ ${errorMsg}<br/>
-                        <small style="color: #999;">请在"📋 待处理交易列表"中选择一个有效的交易</small>
-                    </div>`;
-                document.getElementById('txDetailsPreview').style.display = 'block';
-
-                addLog('错误', `加载交易详情失败: ${errorMsg}`);
+                if (version === previewVersion) disableActions('预览读取失败：'+error.message);
             }
         }
 
@@ -2498,9 +2299,9 @@ D. 最后方案：
                     }
 
                     const walletBalance = await tokenContract.balanceOf(walletContract.address);
-                    const balanceFormatted = parseFloat(ethers.utils.formatEther(walletBalance));
+                    const balanceFormatted = ethers.utils.formatEther(walletBalance);
 
-                    if (balanceFormatted === 0) {
+                    if (walletBalance.isZero()) {
                         amountSelect.innerHTML = '<option value="">-- 钱包余额为 0 --</option>';
                         amountSelect.disabled = true;
                         addLog('提示', '⚠️ 钱包余额为 0，无法创建交易');
@@ -2511,14 +2312,15 @@ D. 最后方案：
                     const percentages = [25, 50, 75, 100];
 
                     percentages.forEach(percent => {
-                        const amount = (balanceFormatted * percent / 100).toFixed(2);
+                        const amount = presetMtk(walletBalance, percent);
                         const option = document.createElement('option');
                         option.value = amount;
+                        option.disabled = amount === '0.0';
                         option.textContent = `${amount} MTK (${percent}%)`;
                         amountSelect.appendChild(option);
                     });
 
-                    addLog('系统', `✅ 已加载金额选项 (可用余额: ${balanceFormatted.toFixed(2)} MTK)`);
+                    addLog('系统', `✅ 已加载金额选项 (可用余额: ${balanceFormatted} MTK)`);
                 } catch (error) {
                     console.error('Error loading amount options:', error);
                     addLog('错误', `加载金额选项失败: ${error.message}`);
@@ -2592,29 +2394,11 @@ D. 最后方案：
                 addLog('调试', '✓ 地址格式验证通过');
 
                 // 验证金额
-                const amountNum = parseFloat(amount);
-                if (amountNum <= 0) {
-                    alert('❌ 转账金额必须大于0');
-                    addLog('错误', '金额不大于0');
-                    return;
-                }
-
-                addLog('调试', `✓ 金额验证通过 (${amountNum})`);
-
-                // 检查余额
-                addLog('调试', '正在检查钱包余额...');
+                const units = parseMtk(amount);
                 const walletBalance = await tokenContract.balanceOf(walletContract.address);
-                const walletBalanceFormatted = parseFloat(ethers.utils.formatEther(walletBalance));
-
-                addLog('调试', `钱包余额: ${walletBalanceFormatted}`);
-
-                if (amountNum > walletBalanceFormatted) {
-                    alert(`❌ 余额不足，当前可用: ${walletBalanceFormatted.toFixed(2)} MTK`);
-                    addLog('错误', `余额不足: 需要 ${amountNum}, 可用 ${walletBalanceFormatted}`);
-                    return;
+                if (units.gt(walletBalance)) {
+                    throw Error(`余额不足，当前可用 ${ethers.utils.formatEther(walletBalance)} MTK`);
                 }
-
-                addLog('调试', '✓ 余额充足');
 
                 // 所有验证通过，显示确认弹框
                 addLog('调试', '✓ 所有验证通过，显示交易确认弹框');
@@ -2643,7 +2427,7 @@ D. 最后方案：
                     return;
                 }
 
-                const txId = parseInt(txIdStr, 10);
+                const txId = proposalId(txIdStr);
                 if (isNaN(txId) || txId < 0) {
                     alert('❌ 无效的交易 ID，请输入非负整数');
                     addLog('错误', `无效的交易 ID: ${txIdStr}`);
@@ -2697,7 +2481,7 @@ D. 最后方案：
                     return;
                 }
 
-                const txId = parseInt(txIdStr, 10);
+                const txId = proposalId(txIdStr);
                 if (isNaN(txId) || txId < 0) {
                     alert('❌ 无效的交易 ID，请输入非负整数');
                     addLog('错误', `无效的交易 ID: ${txIdStr}`);
@@ -2715,11 +2499,7 @@ D. 最后方案：
                 addLog('确认', `正在确认交易 #${txId}...`);
                 addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
-                const tx = await walletContract.confirmTransaction(txId);
-                addLog('交易', `交易哈希: ${tx.hash}`);
-                addLog('调试', '⏳ 等待交易打包确认...');
-
-                await tx.wait();
+                if (!await sendAndWait(walletContract, 'confirmTransaction', [txId], addLog)) return;
                 addLog('成功', `✅ 交易 #${txId} 已确认！`);
 
                 await refreshState();
@@ -2779,7 +2559,7 @@ D. 最后方案：
                     return;
                 }
 
-                const txId = parseInt(txIdStr, 10);
+                const txId = proposalId(txIdStr);
                 if (isNaN(txId) || txId < 0) {
                     alert('❌ 无效的交易 ID，请输入非负整数');
                     addLog('错误', `无效的交易 ID: ${txIdStr}`);
@@ -2797,11 +2577,7 @@ D. 最后方案：
                 addLog('撤销', `正在撤销交易 #${txId} 的确认...`);
                 addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
-                const tx = await walletContract.revokeConfirmation(txId);
-                addLog('交易', `交易哈希: ${tx.hash}`);
-                addLog('调试', '⏳ 等待交易打包确认...');
-
-                await tx.wait();
+                if (!await sendAndWait(walletContract, 'revokeConfirmation', [txId], addLog)) return;
                 addLog('成功', `✅ 交易 #${txId} 的确认已撤销！`);
 
                 await refreshState();
@@ -2952,7 +2728,7 @@ D. 最后方案：
                     return;
                 }
 
-                const txId = parseInt(txIdStr, 10);
+                const txId = proposalId(txIdStr);
                 if (isNaN(txId) || txId < 0) {
                     alert('❌ 无效的交易 ID，请输入非负整数');
                     addLog('错误', `无效的交易 ID: ${txIdStr}`);
@@ -2970,11 +2746,7 @@ D. 最后方案：
                 addLog('执行', `正在执行交易 #${txId}...`);
                 addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
-                const tx = await walletContract.executeTransaction(txId);
-                addLog('交易', `交易哈希: ${tx.hash}`);
-                addLog('调试', '⏳ 等待交易打包确认...');
-
-                await tx.wait();
+                if (!await sendAndWait(walletContract, 'executeTransaction', [txId], addLog)) return;
                 addLog('成功', `✅ 交易 #${txId} 已执行！`);
 
                 await refreshState();
@@ -3025,22 +2797,12 @@ D. 最后方案：
 
         // 更新账户UI卡片
         function updateAccountUI(account, network) {
-            // Show account card
-            document.getElementById('accountCard').classList.add('connected');
-            document.getElementById('accountInfo').style.display = 'block';
-
-            // Update status
-            document.getElementById('accountStatusIcon').textContent = '✅';
-            document.getElementById('accountStatusText').textContent = '已连接';
-            document.getElementById('statusBadge').textContent = '已连接';
-            document.getElementById('statusBadge').className = 'status-badge connected';
-
             // Update account info
             document.getElementById('accountAddress').textContent = account;
-            document.getElementById('accountNetwork').textContent = `${network.name} (Chain ID: ${network.chainId})`;
+            document.getElementById('accountNetwork').textContent = `${network.chainId === 31337 ? "Anvil" : network.name} · ${network.chainId}`;
 
             // Update button
-            document.getElementById('connectBtn').textContent = '✅ 已连接';
+            document.getElementById('connectBtn').textContent = '● MetaMask 已连接';
             document.getElementById('connectBtn').disabled = true;
 
             // Show refresh balance button
@@ -3068,9 +2830,9 @@ D. 最后方案：
                 if (tokenContract) {
                     const tokenBalanceWei = await tokenContract.balanceOf(currentAccount);
                     const tokenBalance = ethers.utils.formatUnits(tokenBalanceWei, 18);
-                    document.getElementById('tokenBalance').textContent = parseFloat(tokenBalance).toFixed(2);
+                    document.getElementById('tokenBalance').textContent = tokenBalance;
 
-                    addLog('成功', `✅ 代币余额: ${parseFloat(tokenBalance).toFixed(2)} MOCK`);
+                    addLog('成功', `✅ 代币余额: ${tokenBalance} MTK`);
                 } else {
                     document.getElementById('tokenBalance').textContent = '加载中...';
                     addLog('提示', '代币合约未加载，无法获取代币余额');
@@ -3082,22 +2844,40 @@ D. 最后方案：
             }
         }
 
+        // 日志只保留最近 300 条，批量输出合并到一次渲染，避免诊断时不断重建 DOM。
+        let logScheduled = false;
         function addLog(action, details) {
             const timestamp = new Date().toLocaleTimeString('zh-CN');
-            eventLog.unshift(`[${timestamp}] ${action}: ${details}`);
-            updateEventLog();
-        }
-
-        function updateEventLog() {
-            const logDiv = document.getElementById('eventLog');
-            if (eventLog.length === 0) {
-                logDiv.innerHTML = '<div style="color: #999; text-align: center; padding: 20px;">等待事件...</div>';
-            } else {
-                logDiv.innerHTML = eventLog.map(e =>
-                    `<div style="padding: 8px; border-bottom: 1px solid #eee; font-family: monospace; font-size: 0.9em;">${e}</div>`
-                ).join('');
+            const group = /错误|失败|警告|未知|取消/.test(action)?'error':
+                action==='事件'?'event':/调试|诊断|加载/.test(action)?'debug':'tx';
+            eventLog.unshift({group,text:`[${timestamp}] ${action} · ${details}`});
+            if(eventLog.length>300) eventLog.length=300;
+            if(!logScheduled) {
+                logScheduled=true;
+                queueMicrotask(updateEventLog);
             }
         }
+        function updateEventLog() {
+            logScheduled=false;
+            const filter=document.getElementById('logFilter').value;
+            const lines=eventLog.filter(r=>filter==='all'||(filter==='main'?r.group!=='debug':r.group===filter));
+            document.getElementById('eventLog').textContent=lines.map(r=>r.text).join('\n')||'当前分类暂无日志';
+        }
+        function switchTheme(){
+            const dark=document.body.classList.toggle('dark');
+            document.getElementById('theme').textContent=dark?'浅色模式':'深色模式';
+            try {localStorage.setItem('multi-theme',dark?'dark':'light');} catch {}
+        }
+        try {if(localStorage.getItem('multi-theme')==='dark') switchTheme();} catch {}
+        // 点击完整地址只复制文本，不会向钱包发送请求。
+        document.getElementById('flow').addEventListener('click',async event=>{
+            const address=event.target.textContent.trim();
+            if(!/^0x[0-9a-f]{40}$/i.test(address)) return;
+            try {
+                await navigator.clipboard.writeText(address);
+                document.getElementById('copyHint').textContent='已复制 '+address.slice(0,8)+'…';
+            } catch {document.getElementById('copyHint').textContent='请选中地址后手动复制';}
+        });
 
         function clearLog() {
             eventLog = [];
@@ -3119,6 +2899,7 @@ D. 最后方案：
         // 显示交易确认弹框
         function showConfirmationModal(recipient, amount, tokenAddr, walletAddr) {
             pendingTransaction = {
+                account: currentAccount,
                 recipient: recipient,
                 amount: amount,
                 tokenAddress: tokenAddr,
@@ -3218,30 +2999,11 @@ D. 最后方案：
                     throw new Error(`无效的接收地址: ${txData.recipient}`);
                 }
 
-                // 验证金额
-                if (!txData.amount || isNaN(parseFloat(txData.amount))) {
-                    throw new Error(`无效的金额: ${txData.amount}`);
-                }
-
-                addLog('调试', '✓ 所有参数验证通过');
-
-                // 现在关闭弹框
+                if (pendingTransaction.account !== currentAccount || pendingTransaction.walletAddress !== walletContract.address ||
+                    txData.tokenAddress !== tokenContract.address) throw Error('账户或合约已切换，请重新核对提案');
+                const amountWei = parseMtk(txData.amount);
+                if (amountWei.gt(await tokenContract.balanceOf(walletContract.address))) throw Error('余额已变化，请重新核对');
                 closeConfirmationModal();
-
-                addLog('提交', '⏳ 正在提交交易，请在 MetaMask 中确认...');
-                addLog('提交', '🔔 请注意：MetaMask 弹窗可能已弹出，请检查浏览器右上角或点击 MetaMask 图标确认交易！');
-
-                // 暂停自动刷新
-                stopAutoRefresh();
-
-                // 转换金额
-                let amountWei;
-                try {
-                    amountWei = ethers.utils.parseEther(txData.amount);
-                    addLog('调试', `amountWei: ${amountWei.toString()}`);
-                } catch (e) {
-                    throw new Error(`金额转换失败: ${e.message}`);
-                }
 
                 // 准备交易参数
                 const txParams = {
@@ -3252,78 +3014,27 @@ D. 最后方案：
                 };
                 addLog('调试', `准备提交交易参数: ${JSON.stringify(txParams)}`);
 
-                const tx = await walletContract.submitTransaction(
-                    txData.tokenAddress,
-                    txData.recipient,
-                    amountWei,
-                    "0x"
-                );
-
-                addLog('成功', `✅ 交易已发送！`);
-                addLog('交易', `交易哈希: ${tx.hash}`);
-
-                addLog('调试', '⏳ 等待交易打包确认（这可能需要一些时间）...');
-
-                const receipt = await tx.wait();
+                const receipt = await sendAndWait(walletContract, 'submitTransaction', [
+                    txData.tokenAddress, txData.recipient, amountWei, "0x"
+                ], addLog);
+                if (!receipt) return;
 
                 addLog('成功', '✅ 交易已确认！');
                 addLog('交易', `区块号: ${receipt.blockNumber}, Gas 使用: ${receipt.gasUsed}`);
 
-                // 详细调试：记录所有收据日志
-                addLog('调试', `=== 交易收据中的事件日志 (总计: ${receipt.logs.length}) ===`);
-
-                // 从事件日志中提取交易ID
-                let txId = null;
-                for (let logIndex = 0; logIndex < receipt.logs.length; logIndex++) {
-                    try {
-                        const log = receipt.logs[logIndex];
-                        const parsed = walletContract.interface.parseLog(log);
-                        addLog('调试', `Log ${logIndex}: 事件名称 = ${parsed.name}`);
-                        if (parsed && parsed.name === 'SubmitTransaction') {
-                            txId = parsed.args.txId.toString();
-                            addLog('交易', `✅ 成功从事件中提取交易 ID: ${txId}`);
-                            break;
-                        }
-                    } catch (e) {
-                        // 继续尝试下一个日志
-                        addLog('调试', `Log ${logIndex}: 解析失败 - ${e.message}`);
-                    }
+                const txId = submittedId(walletContract, receipt);
+                if (txId === null) {
+                    addLog('警告', `已上链，但无法确认提案编号。请核对回执 ${receipt.transactionHash}，勿重复提交。`);
+                    await refreshState();
+                    return;
                 }
-
-                // 如果没有从事件中获取到txId，则通过查询交易总数来计算
-                if (!txId) {
-                    addLog('警告', '⚠️ 无法从事件日志中提取交易ID，尝试通过交易计数计算...');
-
-                    // 稍微等待一下，确保数据已写入区块链
-                    await new Promise(resolve => setTimeout(resolve, 500));
-
-                    const txCount = await walletContract.getTransactionCount();
-                    txId = (txCount - 1).toString();
-                    addLog('交易', `✅ 通过交易计数计算得到交易 ID: ${txId} (总交易数: ${txCount})`);
-
-                    // 验证计算出的 txId 是否有效
-                    try {
-                        const calculatedTx = await walletContract.getTransaction(parseInt(txId));
-                        addLog('调试', `✓ 验证成功：交易 #${txId} 存在`);
-                    } catch (error) {
-                        addLog('错误', `❌ 验证失败：交易 #${txId} 不存在或无法读取`);
-                    }
-                }
-
-                addLog('调试', '正在刷新钱包状态...');
-                await refreshState();
-
-                await new Promise(resolve => setTimeout(resolve, 1000));
-                await refreshState();
+                document.getElementById('actionTxId').value = txId;
+                await flow.follow(txId);
 
                 addLog('成功', '交易完成！已更新钱包状态');
 
-                // 重新启动自动刷新
-                addLog('调试', '▶️ 重新启动自动刷新');
-                startAutoRefresh();
-
                 // 显示成功弹框
-                showResultModal(txId, tx.hash, receipt.blockNumber, receipt.gasUsed.toString());
+                showResultModal(txId, receipt.transactionHash, receipt.blockNumber, receipt.gasUsed.toString());
 
             } catch (error) {
                 console.error('Complete error object:', error);
@@ -3333,11 +3044,6 @@ D. 最后方案：
 
                 // 关闭弹框
                 closeConfirmationModal();
-
-                // 重新启动自动刷新
-                if (!refreshInterval) {
-                    startAutoRefresh();
-                }
 
                 // 检查是否是用户拒绝
                 if (error.code === 4001) {

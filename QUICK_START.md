@@ -1,144 +1,42 @@
-# Foundry 快速开始指南
+# 多签钱包快速开始
 
-## ✅ 已完成的配置
+只看流程时，直接双击 [静态模拟器](docs/MultiSigWallet_Simulator.html)。要在小狐狸里签名、检查回执或回看区块，请使用下面的 Web3 页面。所有命令均在仓库根目录运行。
 
-你的 F### 📝 基本命令
+> **仅限本机 Anvil 测试。** 部署脚本使用公开测试账户，MockERC20 允许公开铸币。请用独立的测试账户，不要转入真实资产。
 
-编译合约：
+## 1. 准备环境
+
+安装 [Foundry](https://getfoundry.sh/introduction/installation/)、Git、Python 3、Bash 和 jq。完整启动脚本还用到 lsof。Node.js 20 或更新版本用于前端回归测试。
+
 ```bash
+git submodule update --init --recursive
 forge build
+forge test --match-path 'test/*MultiSig*'
+node --test test/multisig-ui.test.cjs
 ```
 
-运行所有测试：
-```bash
-forge test
-```
+## 2. 选择启动方式
 
-运行特定测试：
-```bash
-forge test --match-test test_Increment
-```
+| 目标 | 命令 | 结果 |
+|---|---|---|
+| 首次部署新的演示钱包 | `bash deploy.sh local` | 编译、测试、启动或复用节点、部署、写地址、启动前端 |
+| 继续上次演示 | `bash deploy.sh node` | 复用现有节点，或从快照启动。已有地址保留，前端需单独启动 |
+| 给已经运行的临时节点留存进度 | `bash deploy.sh snapshot` | 保存当前链，详见[快照与恢复](PERSISTENT_DEPLOYMENT.md) |
 
-显示气体报告：
-```bash
-forge test --gas-report
-```
+**运行 local 前**检查 8545 上的服务确实是预期的本地 Anvil。脚本会尝试停止匹配 `http.server` 的旧进程，且默认从仓库根目录对外提供文件。在有其他服务或敏感配置的环境，优先用[分步部署](DEPLOY_GUIDE.md#分步部署)和[限定文件的本机前端](DEPLOY_GUIDE.md#只启动前端)。
 
-使用 Fuzz 测试：
-```bash
-forge test --match-test testFuzz
-```经初始化完成，包含：
+完整脚本从 8080 开始寻找端口。以终端输出为准，默认页面是 [多签钱包](http://127.0.0.1:8080/docs/MultiSigWallet_Web3.html)。Web3 页面通过 HTTP 读取配置和配套脚本，需能加载 ethers.js。请勿双击打开该页面。
 
-- `src/` - 智能合约源代码（Counter.sol）
-- `test/` - 测试文件（Counter.t.sol）
-- `script/` - 部署脚本（Deploy.s.sol）
-- `foundry.toml` - Foundry 配置文件
-- `package.json` - NPM 配置文件
+## 3. 连接 MetaMask
 
-## 🔧 环境配置
+1. 在小狐狸中选择本地网络，RPC 为 `http://127.0.0.1:8545`，Chain ID 为 `31337`，货币符号为 `ETH`。
+2. 选择 Anvil 测试账户，点击「连接 MetaMask」。已授权时页面会尝试自动连接。核对全景图的当前账户是否属于所有者。
+3. 新部署应显示 3 位所有者、2 / 3 门槛、0 个提案和 1000 MTK 钱包余额。恢复旧链后应延续上次结果。
 
-### 1. 下载 forge-std 库
+## 4. 完成一笔演示
 
-forge 编译完成后，进入项目目录：
+用所有者 1 向所有者 3 提议转账 250 MTK。提交后记下提案 ID，再用所有者 1 确认一次。可先撤销，再重新确认。切换到已授权的所有者 2，核对当前账户后确认同一 ID。达到 2 票后，任意所有者都可执行。
 
-```bash
-cd /Users/dulu/IdeaProjects/git5370/Foundry-Study
-forge install foundry-rs/forge-std
-```
+每次在小狐狸中核对网络、账户和目标合约。**页面显示已广播时先等回执**。从新钱包开始且没有其他转账时，执行后钱包为 750 MTK，收款方增加 250 MTK。点折线图的撤销、确认、执行节点对比数据，再点「跟随最新」。
 
-### 2. 配置环境变量
-
-复制 `.env.example` 为 `.env` 并填入你的实际信息：
-
-```bash
-cp .env.example .env
-# 然后编辑 .env 文件，填入：
-# - ALCHEMY_API_KEY
-# - PRIVATE_KEY（仅用于测试）
-# - ETHERSCAN_API_KEY（可选）
-```
-
-## 📝 基本命令
-
-编译合约：
-```bash
-forge build
-```
-
-运行测试：
-```bash
-forge test
-```
-
-显示气体报告：
-```bash
-forge test --gas-report
-```
-
-本地开发（启动 Anvil 节点）：
-```bash
-anvil
-```
-
-在另一个终端部署到本地网络：
-```bash
-forge script script/Deploy.s.sol:Deploy --rpc-url localhost --broadcast
-```
-
-## 🚀 部署到测试网（Sepolia）
-
-1. 设置环境变量
-2. 运行部署脚本：
-```bash
-forge script script/Deploy.s.sol:Deploy --rpc-url sepolia --broadcast --verify
-```
-
-## 📚 文件说明
-
-### src/Counter.sol
-- 简单的计数器合约示例
-- 包含基本的增加、减少和设置函数
-- 有事件日志
-
-### test/Counter.t.sol
-- 完整的测试套件
-- 包含单元测试和 Fuzz 测试
-- 演示了错误处理测试
-
-### script/Deploy.s.sol
-- 部署脚本示例
-- 支持本地和公网部署
-- 使用环境变量读取私钥
-
-## ⚙️ Foundry PATH 配置
-
-PATH 已配置到：
-```
-/Users/dulu/Downloads/foundry-master/target/release
-```
-
-如果 `forge` 命令不工作，请运行：
-```bash
-source ~/.zshrc
-```
-
-或重新启动你的 shell。
-
-## 💡 下一步
-
-1. ✅ 等待 forge 编译完成
-2. ✅ 运行 `forge install` 下载依赖
-3. ✅ 运行 `forge test` 验证环境
-4. ✅ 开始编写你的智能合约！
-
-## 🔗 有用链接
-
-- [Foundry Book](https://book.getfoundry.sh/)
-- [Forge-std Library](https://github.com/foundry-rs/forge-std)
-- [Solidity Documentation](https://docs.soliditylang.org/)
-- [OpenZeppelin Contracts](https://github.com/OpenZeppelin/openzeppelin-contracts)
-
----
-
-**项目根目录**：`/Users/dulu/IdeaProjects/git5370/Foundry-Study`
-**Foundry 源码**：`/Users/dulu/Downloads/foundry-master`
+[角色与回放说明](docs/MultiSigWallet_Guide.md#多签交互全景) · [MetaMask 排障](METAMASK_TROUBLESHOOTING.md) · [命令速查](QUICK_REFERENCE.md)

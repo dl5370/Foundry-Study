@@ -15,6 +15,7 @@ node_modules/
 
 # Local runtime artifacts
 .anvil.pid
+.anvil/
 .webserver.pid
 .webserver.port
 

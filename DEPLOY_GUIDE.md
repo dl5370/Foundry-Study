@@ -1,357 +1,75 @@
-# 🚀 快速部署指南
+# 多签钱包本地部署指南
 
-本项目提供了**三种一键部署方式**，选择最适合您的方式即可。
+本指南面向本机 Anvil，链 ID 31337。部署会创建 MultiSigWallet、MockERC20，并给钱包铸造 1000 MTK。脚本将三个所有者固定为 Anvil 的前三个公开测试账户，门槛为 2。
 
-## ✨ 最推荐：使用部署脚本（deploy.sh）
+> **不要用这个多签部署脚本向 Sepolia 或主网广播。** 更换部署者不会更换所有者。公开测试账户无法保护有价值的资产。项目中的 `deploy.sh sepolia` 和 `make deploy-sepolia` 也有这一限制。详见[多签指南](docs/MultiSigWallet_Guide.md#审核发现与漏洞清单按严重程度)。
 
-如果您已经在本地安装了 Foundry，这是最快最简单的方式。
+## 选择入口
 
-### 📦 前置条件
+- 已有钱包并希望保留提案，按[恢复指南](PERSISTENT_DEPLOYMENT.md)启动节点，再只启动前端。
+- 新建演示环境，先按[快速开始](QUICK_START.md)准备依赖。可选择分步部署或一键脚本。
+- 无需连接链时，使用[静态模拟器](docs/MultiSigWallet_Simulator.html)。
 
-- 本地已安装 Foundry：
-  ```bash
-  curl -L https://foundry.paradigm.xyz | bash
-  foundryup
-  ```
+## 分步部署
 
-### 🚀 一键部署
+在仓库根目录运行。终端 A 启动节点，若端口已被占用，请确认现有服务身份。仅凭端口开放不能确认是 Anvil。
 
 ```bash
-# 进入项目目录
-cd Foundry-Study
-
-# 执行一键部署脚本（推荐）
-./deploy.sh
-
-# 或者使用 Makefile
-make deploy
+bash deploy.sh node
 ```
 
-**这个命令会自动:**
-1. ✅ 检查 Foundry 是否安装
-2. ✅ 安装项目依赖
-3. ✅ 编译智能合约
-4. ✅ 运行所有测试
-5. ✅ 启动本地 Anvil 节点
-6. ✅ 部署合约到本地节点
-7. ✅ 显示部署信息和下一步操作
-
-### 📋 部署脚本用法
+终端 B 检查节点。应看到 Anvil 版本和 `0x7a69`（31337）。确认本地项目的环境变量只用于测试，DeployMultiSig 会优先读取 PRIVATE_KEY，否则使用 Anvil 默认测试账户。
 
 ```bash
-# 完整的本地部署（默认）
-./deploy.sh local
-
-# 仅运行测试
-./deploy.sh test
-
-# 仅编译合约
-./deploy.sh build
-
-# 清理所有生成的文件
-./deploy.sh clean
+curl -sS -H 'Content-Type: application/json' \
+  -d '[{"jsonrpc":"2.0","id":1,"method":"web3_clientVersion","params":[]},{"jsonrpc":"2.0","id":2,"method":"eth_chainId","params":[]}]' \
+  http://127.0.0.1:8545
 ```
 
----
-
-## 🐳 Docker 方式（推荐团队开发）
-
-如果您想要一致的开发环境，使用 Docker。
-
-### 前置条件
-
-- 安装 Docker Desktop：
-  - [macOS/Windows](https://www.docker.com/products/docker-desktop)
-  - [Linux](https://docs.docker.com/engine/install/)
-
-### 部署步骤
+核对无误后再广播。每次运行下面的 forge script 都会创建新钱包。
 
 ```bash
-# 方式 1：使用 Makefile（推荐）
-make docker-deploy
-
-# 方式 2：使用 Docker Compose
-docker-compose up --build
-
-# 方式 3：单独构建和运行
-docker build -t foundry-study .
-docker run -it --rm -v $(pwd):/workspace foundry-study
-```
-
-### 在容器中运行命令
-
-```bash
-# 进入容器
-docker-compose run foundry-dev bash
-
-# 或者直接运行命令
-docker-compose run foundry-dev forge build
-docker-compose run foundry-dev forge test
-docker-compose run foundry-dev forge script script/DeployMultiSig.s.sol --rpc-url http://anvil:8545 --broadcast
-```
-
----
-
-## 🛠️ Makefile 命令速查
-
-快速查看所有可用命令：
-
-```bash
-make help
-```
-
-### 常用命令
-
-```bash
-# 开发命令
-make install       # 安装依赖
-make build         # 编译合约
-make test          # 运行测试
-make format        # 代码格式化
-make clean         # 清理文件
-
-# 部署命令
-make deploy        # 一键部署（推荐）
-make deploy-local  # 部署到本地
-make deploy-sepolia # 部署到 Sepolia 测试网
-
-# 分析命令
-make gas-report    # 生成气体报告
-make coverage      # 测试覆盖率
-make security      # 安全检查
-```
-
----
-
-## 📝 配置环境变量
-
-在部署到测试网之前，需要配置环境变量来存储敏感信息（API Key、私钥等）。
-
-### 第一次配置
-
-```bash
-# 1. 从模板创建配置文件
-cp .env.example .env
-
-# 2. 编辑 .env 文件（使用你喜欢的编辑器）
-nano .env
-
-# 3. 填入以下信息：
-#    - ALCHEMY_API_KEY: 从 https://www.alchemy.com/ 获取
-#    - PRIVATE_KEY: 你的钱包私钥（不含 0x 前缀）
-#    - ETHERSCAN_API_KEY: 从 https://etherscan.io/myapikey 获取（可选，用于合约验证）
-```
-
-### 自动配置（推荐）
-
-如果 `.env` 文件不存在，`deploy.sh` 会自动提示你创建：
-
-```bash
-./deploy.sh sepolia
-
-# 脚本会提示：
-# 是否从 .env.example 创建 .env 文件? (y/n): y
-# .env 文件已创建
-# 请编辑 .env 文件，填入你的实际配置：
-#   ALCHEMY_API_KEY - Alchemy API 密钥
-#   PRIVATE_KEY - 部署账户私钥
-#   ETHERSCAN_API_KEY - Etherscan API 密钥（用于验证合约）
-```
-
-### 安全提示
-
-⚠️ **重要安全措施**：
-
-- ✅ `.env` 文件已在 `.gitignore` 中，**不会被提交到 git**
-- ✅ **永远不要在版本控制中提交真实的私钥和 API Key**
-- ✅ 使用**测试网账户**进行开发，不要使用主网账户
-- ✅ 定期**轮换 API Key**
-- ✅ 对于生产环境，考虑使用**硬件钱包**
-
-### 各配置项说明
-
-| 配置项 | 说明 | 获取方式 |
-|--------|------|---------|
-| `ALCHEMY_API_KEY` | 以太坊网络 RPC 访问密钥 | https://www.alchemy.com/ |
-| `PRIVATE_KEY` | 部署账户的私钥 | MetaMask、Hardhat 等钱包导出 |
-| `ETHERSCAN_API_KEY` | 合约验证密钥（可选） | https://etherscan.io/myapikey |
-| `OPTIMIZER_ENABLED` | 是否启用 Solidity 优化器 | true/false |
-| `OPTIMIZER_RUNS` | 优化运行次数 | 200（默认） |
-
----
-
-
-
-## 🌐 部署到测试网（Sepolia）
-
-### 前置条件
-
-1. ✅ 已配置 `.env` 文件（参见上面的"配置环境变量"章节）
-2. ✅ 获取 Alchemy API Key：https://www.alchemy.com/
-3. ✅ 生成私钥并获取测试网 ETH：https://sepoliafaucet.com/
-
-### 一键部署（推荐）
-
-使用 `deploy.sh` 脚本自动完成所有步骤：
-
-```bash
-# 使用 deploy.sh（会自动检查 .env 配置）
-./deploy.sh sepolia
-
-# 脚本会自动：
-# 1. ✅ 检查 .env 文件是否存在
-# 2. ✅ 验证必需的环境变量（ALCHEMY_API_KEY, PRIVATE_KEY）
-# 3. ✅ 编译合约
-# 4. ✅ 运行测试确保代码正常
-# 5. ✅ 部署到 Sepolia 测试网
-# 6. ✅ 自动验证合约（如果配置了 ETHERSCAN_API_KEY）
-```
-
-### 使用 Makefile
-
-```bash
-# 更简洁的方式
-make deploy-sepolia
-```
-
-### 手动部署
-
-如果你想手动控制部署流程：
-
-```bash
-# 1. 加载环境变量
-source .env
-
-# 2. 检查 .env 中的变量是否正确
-echo $ALCHEMY_API_KEY
-echo $PRIVATE_KEY
-
-# 3. 部署并验证
 forge script script/DeployMultiSig.s.sol:DeployMultiSig \
-  --rpc-url sepolia \
-  --broadcast \
-  --verify \
-  --private-key $PRIVATE_KEY
+  --rpc-url http://127.0.0.1:8545 --chain 31337 --broadcast --slow
+bash deploy.sh sync
+bash tools/current-deployment.sh
 ```
 
-### 部署后
+将输出中的两个地址与部署摘要对照。脚本 `script/Deploy.s.sol` 和 `npm run deploy:local` 对应 Counter，不能代替上述多签部署。
 
-部署完成后，你可以：
+## 只启动前端
+
+下面的方式把页面、配套资源和两个公开合约地址复制到临时目录，只监听本机。这样不会把仓库根目录、.env 或链快照放进静态站点。
 
 ```bash
-# 查看部署记录
-cat broadcast/DeployMultiSig.s.sol/11155111/run-latest.json
-
-# 在 Sepolia Etherscan 上查看合约
-# https://sepolia.etherscan.io/address/<CONTRACT_ADDRESS>
-
-# 与合约交互
-cast call <CONTRACT_ADDRESS> "getOwners()(address[])" --rpc-url sepolia
+(
+  set -e
+  site=$(mktemp -d)
+  mkdir -p "$site/docs"
+  cp docs/MultiSigWallet_Web3.html docs/multisig-flow.css \
+     docs/multisig-flow.js docs/multisig-transactions.js "$site/docs/"
+  grep -E '^(MULTISIG_ADDRESS|TOKEN_ADDRESS)=0x[[:xdigit:]]{40}$' .env.deployed > "$site/.env.deployed"
+  test "$(wc -l < "$site/.env.deployed")" -eq 2
+  python3 -m http.server 8080 --bind 127.0.0.1 --directory "$site"
+)
 ```
 
----
+打开 [Web3 页面](http://127.0.0.1:8080/docs/MultiSigWallet_Web3.html)。如果 8080 被占用，换一个空闲端口并同步修改网址。此方法提供的是副本，更新源码或地址后，先 Ctrl+C 停止该服务，再重新运行上面的命令。
 
-## ✅ 验证部署
+## 一键脚本
 
-### 查看部署结果
+`bash deploy.sh local`、`make deploy` 和 `make deploy-local` 都会执行完整本地部署。脚本会尝试停止匹配 http.server 的旧进程、编译并测试、启动或复用节点、部署合约、保存地址并启动 Web 服务。网页端口从 8080 到 8089 中选择。
 
-部署成功后，部署信息会保存在：
-```
-broadcast/DeployMultiSig.s.sol/31337/run-latest.json
-```
+脚本默认以仓库根目录作为静态站点且未限制到回环接口。若目录有敏感文件、网络不可信或同时运行其他 Web 服务，请使用上面的分步方式。停止脚本时，复用的外部节点继续由原启动者管理。
 
-### 与合约交互
+## 验收
 
-```bash
-# 查询账户余额
-cast balance <ADDRESS>
+1. 比较页面当前网络与 RPC 链 ID，核对多签钱包和代币合约两个不同地址。
+2. 首次部署应显示 3 位所有者、2 票门槛、钱包 1000 MTK、0 个提案。余额为横线或出现 CALL_EXCEPTION 时先检查地址和网络。
+3. 运行 `node --test test/multisig-ui.test.cjs` 验证模拟回执与回放逻辑。实际签名流程见[交互全景](docs/MultiSigWallet_Guide.md#多签交互全景)。
 
-# 调用合约函数
-cast call <CONTRACT_ADDRESS> "functionName()(uint256)"
+## Docker 和常用工具
 
-# 发送交易
-cast send <CONTRACT_ADDRESS> "functionName(uint256)" 100 \
-  --private-key <PRIVATE_KEY>
-```
+[Compose 配置](docker-compose.yml)中，容器内访问 Anvil 使用 `http://anvil:8545`，宿主机访问该服务使用 `http://127.0.0.1:8546`。它与默认本机 8545 的快照流程独立。`make docker-deploy` 启动 Compose 服务，不会自动部署多签或启动 Web3 页面。
 
----
-
-## 🌐 使用 Web3 dApp 交互
-
-部署完成后，可以使用交互式 Web3 应用：
-
-```bash
-# 打开 Web3 dApp
-open docs/MultiSigWallet_Web3.html
-
-# 或者使用模拟器
-open docs/MultiSigWallet_Simulator.html
-```
-
----
-
-## 🚨 常见问题
-
-### 问题 1：端口 8545 已被占用
-```bash
-# 查看占用端口的进程
-lsof -i :8545
-
-# 杀死进程
-kill -9 <PID>
-
-# 或者使用脚本自动清理
-./deploy.sh clean
-```
-
-### 问题 2：权限不足错误
-```bash
-# 确保脚本有执行权限
-chmod +x deploy.sh
-chmod +x Makefile
-```
-
-### 问题 3：Foundry 不在 PATH 中
-```bash
-# 重新安装 Foundry
-curl -L https://foundry.paradigm.xyz | bash
-source ~/.bashrc  # 或 ~/.zshrc
-
-# 验证安装
-foundryup
-forge --version
-```
-
-### 问题 4：Docker 构建失败
-```bash
-# 清理 Docker 缓存
-docker system prune -a
-
-# 重新构建
-docker build --no-cache -t foundry-study .
-```
-
----
-
-## 📚 更多资源
-
-- 📖 [Foundry 官方文档](https://book.getfoundry.sh/)
-- 🔗 [Forge-std 库](https://github.com/foundry-rs/forge-std)
-- 🛡️ [OpenZeppelin Contracts](https://github.com/OpenZeppelin/openzeppelin-contracts)
-- 💻 [Solidity 文档](https://docs.soliditylang.org/)
-
----
-
-## 🎯 下一步
-
-部署完成后，您可以：
-
-1. ✅ 修改 `src/` 中的智能合约
-2. ✅ 添加测试到 `test/` 目录
-3. ✅ 运行 `make test` 验证代码
-4. ✅ 使用 Web3 dApp 与合约交互
-5. ✅ 部署到其他网络
-
----
-
-**祝您开发愉快！如有问题，请查阅官方文档或提交 Issue。** 🚀
+`make build`、`make test`、`make gas-report` 和 `make coverage` 分别用于构建、测试、Gas 报告和覆盖率。其他命令见[速查表](QUICK_REFERENCE.md)。

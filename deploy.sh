@@ -3,6 +3,8 @@
 # Foundry 项目一键部署脚本
 # 支持本地开发和测试网部署
 
+ANVIL_PID=""
+WEB_SERVER_PID=""
 set -e  # 遇到错误立即退出
 
 # 颜色定义
@@ -184,12 +186,17 @@ start_local_node() {
 
     # 检查端口 8545 是否被占用
     if lsof -Pi :8545 -sTCP:LISTEN -t >/dev/null ; then
-        print_warning "端口 8545 已被占用，尝试使用现有节点"
+        print_warning "复用现有节点，无法在线追加 --state。若启动时未启用持久化，停机前请运行 bash deploy.sh snapshot"
         return 0
     fi
 
     print_info "启动 Anvil 本地节点..."
-    anvil --host 0.0.0.0 --port 8545 &
+    # 重启空链会回退账户 nonce，但 MetaMask 仍可能记得旧序号，导致新交易排队。
+    # --state 在启动时恢复、正常退出时保存。定期写盘减少异常退出时丢失的进度。
+    # 只监听本机，避免把可直接发送测试交易的 Anvil RPC 开放给局域网。
+    mkdir -p .anvil
+    anvil --host 127.0.0.1 --port 8545 --chain-id 31337 \
+        --state .anvil/state.json --state-interval 30 &
     ANVIL_PID=$!
 
     # 等待节点启动
@@ -502,17 +509,18 @@ show_deployment_info() {
 
 # 清理函数
 cleanup() {
-    if [ -f ".anvil.pid" ]; then
-        ANVIL_PID=$(cat .anvil.pid)
+    # 只停止本次启动的子进程，旧 PID 文件可能指向用户自己运行的节点。
+    if [ -n "${ANVIL_PID:-}" ]; then
         if kill -0 $ANVIL_PID 2>/dev/null; then
             print_info "停止 Anvil 节点..."
-            kill $ANVIL_PID
+            kill -INT "$ANVIL_PID" || true
+            # 等待 Anvil 写完最后一次快照，防止立即重启时读到旧状态。
+            wait "$ANVIL_PID" || true
             rm -f .anvil.pid
         fi
     fi
 
-    if [ -f ".webserver.pid" ]; then
-        WEB_SERVER_PID=$(cat .webserver.pid)
+    if [ -n "${WEB_SERVER_PID:-}" ]; then
         if kill -0 $WEB_SERVER_PID 2>/dev/null; then
             print_info "停止 Web 服务器..."
             kill $WEB_SERVER_PID
@@ -527,6 +535,14 @@ main() {
 
     # 检查参数
     case "${1:-local}" in
+        "snapshot")
+            python3 scripts/save-anvil.py
+            ;;
+        "node")
+            # 仅恢复节点，不重复部署，保留前端正在使用的合约地址。
+            start_local_node
+            if [ -n "${ANVIL_PID:-}" ]; then wait "$ANVIL_PID"; fi
+            ;;
         "local")
             print_info "模式: 本地部署"
             cleanup_old_processes
@@ -584,10 +600,12 @@ main() {
             sync_deployment_info
             ;;
         *)
-            echo "用法: $0 [local|sepolia|test|build|clean|sync]"
+            echo "用法: $0 [local|node|snapshot|sepolia|test|build|clean|sync]"
             echo ""
             echo "选项:"
             echo "  local   - 完整部署 (智能合约 + 前端服务器 + 自动打开浏览器) (默认)"
+            echo "  node    - 启动或复用本地节点，不重新部署"
+            echo "  snapshot - 保存当前 Anvil 状态到 .anvil/state.json"
             echo "  sepolia - 部署到 Sepolia 测试网"
             echo "  test    - 仅运行测试"
             echo "  build   - 仅编译合约"
@@ -599,7 +617,7 @@ main() {
 }
 
 # 清理函数 - 仅在用户中断时调用
-trap cleanup INT TERM
+trap 'cleanup; exit 0' INT TERM
 
 
 # 运行主函数

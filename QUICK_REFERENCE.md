@@ -1,128 +1,24 @@
-# 🚀 持久部署 - 快速参考
+# 本地多签命令速查
 
-## 最常用的命令
+从仓库根目录运行。首次使用见[快速开始](QUICK_START.md)，默认目标是本地 Anvil 31337。
 
-```bash
-# 📦 部署合约（自动保存）
-./deploy.sh local
+| 任务 | 命令 | 注意 |
+|---|---|---|
+| 恢复节点 | `bash deploy.sh node` | 保留已有合约。没有快照且端口空闲时会启动空链 |
+| 在线保存 | `bash deploy.sh snapshot` | 覆盖 .anvil/state.json，交易池非空时拒绝保存 |
+| 部署新钱包 | `bash deploy.sh local` | 会重新部署并尝试停止已有 Python http.server，先看[部署指南](DEPLOY_GUIDE.md) |
+| 同步直接广播的合约地址 | `bash deploy.sh sync` | 读取 DeployMultiSig 在 31337 的 run-latest.json，覆盖当前地址 |
+| 查当前配置 | `bash tools/current-deployment.sh` | 读取本地文件，不验证链上合约 |
+| 列出历史部署 | `bash tools/list-deployments.sh` | 记录和链快照各自独立 |
+| 切换地址 | `bash tools/load-deployment.sh 20250109-143022.json` | 示例文件名，换成列表中实际的完整文件名，包括 .json |
+| 全仓测试 | `forge test` | Solidity 测试 |
+| 只跑多签 | `forge test --match-path 'test/*MultiSig*'` | 引号防止 shell 提前展开通配符 |
+| 前端回归 | `node --test test/multisig-ui.test.cjs` | 使用模拟数据，不发交易 |
+| 检查格式 | `forge fmt --check` | 只检查 Solidity 格式 |
 
-# 📋 查看当前部署信息
-./tools/current-deployment.sh
+## 浏览器操作
 
-# 📚 查看部署历史
-./tools/list-deployments.sh
-
-# 🔄 加载历史部署
-./tools/load-deployment.sh <timestamp>
-```
-
----
-
-## 一分钟快速指南
-
-### **首次使用**
-```bash
-1. ./deploy.sh local              ← 部署合约
-2. 打开 http://localhost:8080/...  ← 合约地址自动填充
-3. 完成！
-```
-
-### **再次使用（下一次打开项目）**
-```bash
-1. ./deploy.sh local              ← 重新部署（可选）
-   或
-   ./tools/current-deployment.sh  ← 查看当前部署
-2. 刷新网页                        ← 自动加载合约地址
-3. 完成！
-```
-
-### **恢复旧部署**
-```bash
-1. ./tools/list-deployments.sh    ← 查看历史
-2. ./tools/load-deployment.sh <timestamp>
-3. 刷新网页
-4. 完成！
-```
-
----
-
-## 文件对应关系
-
-| 文件 | 自动生成？ | 用途 |
-|-----|---------|------|
-| `.env.deployed` | ✅ 是 | 当前合约地址 |
-| `deployments/local/latest.json` | ✅ 是 | 最新部署 |
-| `deployments/local/history/*.json` | ✅ 是 | 历史版本 |
-| `broadcast/...json` | ✅ 是（Foundry） | 临时文件 |
-
----
-
-## 重要数据
-
-**不会改变**（每次部署相同）：
-- ✅ Alice、Bob、Carol 地址
-- ✅ 多签阈值（2 of 3）
-- ✅ 初始代币供应（1000 MTK）
-
-**会改变**（重新部署会变）：
-- ❌ MultiSigWallet 合约地址
-- ❌ MockERC20 合约地址
-- ❌ 部署时间戳
-
----
-
-## 典型工作流
-
-```
-┌─────────────────────┐
-│  ./deploy.sh local  │ ← 首次或重新部署
-└──────────┬──────────┘
-           │
-    ┌──────▼──────────┐
-    │ .env.deployed   │ ← 自动更新
-    │ latest.json     │
-    │ history/        │ ← 自动保存时间戳版本
-    └──────┬──────────┘
-           │
-    ┌──────▼──────────────────────┐
-    │ 打开网页                     │
-    │ 自动读取 .env.deployed      │
-    │ 合约地址自动填充            │
-    └──────┬──────────────────────┘
-           │
-    ┌──────▼──────────────────────┐
-    │ 与合约交互                   │
-    │ 部署成功！✅                 │
-    └──────────────────────────────┘
-```
-
----
-
-## 常见问题速解
-
-**Q: 网页显示旧地址？**
-```bash
-./tools/current-deployment.sh  # 检查当前
-# 或硬刷新: Cmd+Shift+R
-```
-
-**Q: 如何恢复昨天的部署？**
-```bash
-./tools/list-deployments.sh  # 查看历史
-./tools/load-deployment.sh 20250108-143022.json  # 加载
-```
-
-**Q: .env.deployed 需要编辑吗？**
-```bash
-❌ 不用！自动生成和更新
-```
-
-**Q: 旧合约还能用吗？**
-```bash
-✅ 能！只要 Anvil 节点没重启
-./tools/load-deployment.sh <timestamp>  # 切换回去
-```
-
----
-
-**更多详见：** `PERSISTENT_DEPLOYMENT.md`
+- 查看实时余额用顶部概览。查看某一步前后差额，点「全景」中的曲线节点。回看不会更改「确认与执行」的交易 ID。
+- 重新部署后展开「账户、合约配置与诊断」，点「重新加载合约」。仅恢复同一条链时无需再次部署。
+- 等待超过 30 秒时记录哈希，点「运行诊断」，到事件日志查看序号。[排队和回执排查](METAMASK_TROUBLESHOOTING.md#交易长时间未打包)
+- 退出前确认本次节点是否启用了[状态持久化](PERSISTENT_DEPLOYMENT.md)。关闭网页不会保存链状态。
