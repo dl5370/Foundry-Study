@@ -251,7 +251,10 @@ const flow = (() => {
         el('activeAddress').textContent = account;
         el('accountRole').textContent = '当前账户 · '+(owners.includes(account)?ownerName(account):'非所有者');
         el('contractAddress').textContent = wallet;
-        el('assetAddress').textContent = current.token;
+        const native = tx?.token===ethers.constants.AddressZero;
+        el('assetRole').textContent = native?'原生资产 · ETH':!tx||mtk?'代币合约 · MockERC20':'提案代币合约';
+        el('assetHint').textContent = native?'直接转账，无代币合约':!tx||mtk?'记录 MTK 余额，执行 transfer 记账':'请按完整地址核对资产';
+        el('assetAddress').textContent = native?'—':tx?.token ?? current.token;
         el('flowMode').textContent = past ? '历史回看 · 区块 '+view.blockNumber : '实时 · 区块 '+block;
         el('live').setAttribute('aria-pressed',String(!past));
         el('ownersMap').replaceChildren(...owners.map((a,i) => {
@@ -277,7 +280,7 @@ const flow = (() => {
         el('vault').className = ready?'node active':'node';
         el('vaultAddr').textContent = '多签钱包 · '+short(wallet);
         el('vaultAddr').title = wallet;
-        el('funds').textContent = view.funds == null ? '—' : fmt(view.funds)+' MTK';
+        el('funds').textContent = view.funds == null || (tx && !mtk) ? '—' : fmt(view.funds)+' MTK';
         el('phase').textContent = !tx?'等待提案':view.executed?'已执行':ready?'可执行':'还需 '+(required-view.signed.length)+' 人确认';
         el('destination').textContent = tx?ownerName(tx.to)+' · 收款方':'等待收款方';
         el('destAddr').textContent = tx?tx.to:'—';
@@ -285,7 +288,7 @@ const flow = (() => {
         el('received').textContent = view.received == null ? '—' : fmt(view.received)+' MTK';
         el('payment').className = view.executed?'edge moving':'edge';
         el('target').className = view.executed?'node active':'node';
-        el('amount').textContent = !tx?'—':mtk?fmt(tx.value)+' MTK':'其他资产';
+        el('amount').textContent = current.amount;
         el('sent').textContent = view.executed?'已执行':'未划转';
         el('steps').replaceChildren(...history.map((item,i)=>{
             const btn=document.createElement('button');
@@ -333,6 +336,7 @@ const flow = (() => {
                 token.balanceOf(wallet.address,at),rpc.getNetwork()
             ]);
             const mtk=tx?.token===token.address;
+            const amount=tx?await assetAmount(tx,token,rpc):'—';
             const received=mtk?await token.balanceOf(tx.to,at):null;
             let rows=[],note='';
             for(const field of ['pendingCount','readyCount','doneCount']) el(field).textContent=count?'—':'0';
@@ -349,7 +353,7 @@ const flow = (() => {
                         total=total==null || info.fee==null ? null : total+info.fee;
                         full.push({...info,total,name:e.event,actor:e.args.owner || info.sender,
                             blockNumber:e.blockNumber,logIndex:e.logIndex,transactionHash:e.transactionHash,
-                            elapsed:typeof monitor==='undefined'?null:monitor.elapsed(e.transactionHash)});
+                            elapsed:typeof monitor==='undefined'?null:monitor.elapsed(e.transactionHash,network.chainId,wallet.address)});
                     }
                     const counts=new Map();
                     for(const e of events) {
@@ -382,7 +386,7 @@ const flow = (() => {
             } else if(tx) note='当前网络仅显示实时状态。';
             if(ticket!==generation) return;
             if(current?.id!==id || current?.wallet!==wallet.address || !rows[step]) step=null;
-            current={rpc,executed:Boolean(tx?.executed),wallet:wallet.address,token:token.address,chain:network.chainId,account,block,owners,required:Number(required),id,tx,signed,funds,received,mtk,note};
+            current={rpc,amount,executed:Boolean(tx?.executed),wallet:wallet.address,token:token.address,chain:network.chainId,account,block,owners,required:Number(required),id,tx,signed,funds,received,mtk,note};
             history=rows;
             const select=el('flowId');
             select.replaceChildren(...Array.from({length:count},(_,i)=>new Option('#'+(count-1-i),String(count-1-i))));
@@ -403,5 +407,24 @@ const flow = (() => {
     function activeId(count) {
         return count ? Math.min(selected ?? count-1,count-1) : null;
     }
-    return {refresh,follow,request,selectMetric,activeId};
+    // 图表和回执并行加载，前者可能先完成。补齐刚恢复的耗时，无需再次扫描日志。
+    function refreshElapsed() {
+        if (!current) return;
+        let changed=false;
+        for (const row of history) {
+            const value=monitor.elapsed(row.transactionHash,current.chain,current.wallet);
+            if (value!==row.elapsed) { row.elapsed=value; changed=true; }
+        }
+        if (changed) draw();
+    }
+    function invalidate() {
+        current=null;
+        history=[];
+        step=null;
+        el('flowMode').textContent='等待重新核对';
+        el('activeAddress').textContent='—';
+        ++generation;
+        lastKey=null;
+    }
+    return {refresh,follow,request,selectMetric,activeId,invalidate,refreshElapsed};
 })();

@@ -53,16 +53,54 @@ const monitor = (() => {
     const put = (name,value) => { const node=id(name); if(node) node.textContent=value; };
     const methodNames = {submitTransaction:'提交',confirmTransaction:'确认',revokeConfirmation:'撤销',executeTransaction:'执行'};
     let activeKey, version=0, active;
+    let checked = 0, recheck = false;
+    const prefix = (chain,wallet)=>'multisig-v2:'+chain+':'+String(wallet).toLowerCase()+':';
+    const storageKey = r => {
+        const [,chain,wallet] = r.key.split(':');
+        return prefix(chain,wallet)+r.hash;
+    };
+    function get(key) {
+        if (memory.has(key)) return memory.get(key);
+        try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+    }
+    function write(record) {
+        const key = storageKey(record);
+        try {
+            localStorage.setItem(key,JSON.stringify(record));
+            memory.delete(key);
+        } catch { memory.set(key,{...record}); }
+    }
+    // 每笔交易独立写入，避免两页同时读改同一个账户数组时互相覆盖。
     function read(key) {
-        try { return JSON.parse(localStorage.getItem(key) || '[]'); }
-        catch { return memory.get(key) || []; }
+        const [,chain,wallet] = key.split(':');
+        const base = prefix(chain,wallet);
+        const keys = new Set(memory.keys());
+        try {
+            for (let i=0;i<localStorage.length;i++) keys.add(localStorage.key(i));
+        } catch { /* 禁用存储时使用内存 */ }
+        const records = [];
+        for (const name of keys) {
+            if (!name?.startsWith(base)) continue;
+            const r = get(name);
+            if (r?.key === key) records.push(r);
+        }
+        return records;
+    }
+    function migrate(key) {
+        const old = get(key);
+        if (!Array.isArray(old)) return;
+        for (const r of old) if (r?.key===key && r.hash && !get(storageKey(r))) write(r);
+        try { if (!memory.size) localStorage.removeItem(key); } catch { /* 下次可重复迁移 */ }
     }
     function save(record) {
-        if(!record.hash) return;
-        const all=[record,...read(record.key).filter(item=>item.hash!==record.hash)];
-        const keep=all.filter(r=>!r.finished).concat(all.filter(r=>r.finished).slice(0,100));
-        memory.set(record.key,keep);
-        try { localStorage.setItem(record.key,JSON.stringify(keep)); } catch { /* 禁用存储时仍可跟踪当前页面 */ }
+        if (!record.hash) return;
+        write(record);
+        if (!record.finished) return;
+        const done = read(record.key).filter(r=>r.finished).sort((a,b)=>b.started-a.started);
+        for (const r of done.slice(100)) {
+            memory.delete(storageKey(r));
+            try { localStorage.removeItem(storageKey(r)); } catch { /* 存储不可写 */ }
+        }
     }
     function show(record) {
         if(record.key!==activeKey) return;
@@ -104,10 +142,12 @@ const monitor = (() => {
     async function start(contract,account,method,counts) {
         const network=await contract.provider.getNetwork?.();
         const key=['multisig-v1',network?.chainId,contract.address,account.toLowerCase()].join(':');
-        if(method || !activeKey) activeKey=key;
+        if(method && !activeKey) activeKey=key;
         return {key,method,...counts,stage:0,started:Date.now()};
     }
     function update(r,stage,status,extra={}) {
+        // 另一页可能已收到回执，迟到的超时提示不能把终态改回等待中。
+        if (r.hash && stage===3 && !extra.finished && completed(r)) return;
         Object.assign(r,{stage,status},extra);
         save(r);
         if(r.key===activeKey && (!active || active.started<=r.started)) show(r);
@@ -117,12 +157,20 @@ const monitor = (() => {
         const price=receipt.effectiveGasPrice;
         const failed=receipt.status===0;
         update(r,failed?4:5,failed?'已打包，执行回滚':'执行成功，已收到回执',{
-            block:receipt.blockNumber,failed,finished:Date.now(),gas:gas?.toString(),
+            block:receipt.blockNumber,blockHash:receipt.blockHash,failed,finished:Date.now(),gas:gas?.toString(),
             fee:gas && price ? ethers.utils.formatEther(gas.mul(price)):'—'
         });
     }
-    async function sync(contract,account,block) {
+    // ethers v5 会对曾经上链又消失的哈希持续轮询。刷新只查一次，
+    // 否则回退后永远等不到回执，整个页面也无法开始下一轮自动刷新。
+    async function receiptOnce(rpc,hash) {
+        if (!rpc.send || !rpc.formatter) return rpc.getTransactionReceipt(hash);
+        const raw=await rpc.send('eth_getTransactionReceipt',[hash]);
+        return raw?.blockHash ? rpc.formatter.receipt(raw) : null;
+    }
+    async function sync(contract,account,block,reset=false) {
         const ticket=++version;
+        recheck ||= reset;
         try {
             const rpc=contract.provider;
             const ctx=await start(contract,account);
@@ -133,33 +181,56 @@ const monitor = (() => {
             if(ticket!==version) return;
             activeKey=ctx.key;
             put('ethBalance',ethers.utils.formatEther(eth));
+            migrate(ctx.key);
             const all=read(ctx.key);
-            for(const item of all.filter(r=>!r.finished)) {
-                const receipt=await rpc.getTransactionReceipt(item.hash);
-                if(ticket!==version) return;
-                if(receipt) finish(item,receipt);
-                else if(Date.now()-item.sent>=30000) {
+            // 同一高度可能已属于重启后的另一条链。只在重建历史时复核已完成的回执。
+            for (const item of all) {
+                if (item.finished && (!recheck || item.block==null)) continue;
+                const receipt=await receiptOnce(rpc,item.hash);
+                if (ticket!==version) return;
+                if (receipt) {
+                    if (!item.finished || item.blockHash!==receipt.blockHash) finish(item,receipt);
+                } else if (item.finished) {
+                    Object.assign(item,{stage:3,status:'原回执已失效，等待核对',finished:null,block:null,
+                        blockHash:null,gas:null,fee:null,failed:false});
+                    save(item);
+                } else if (Date.now()-item.sent>=30000 && !get(storageKey(item))?.finished) {
                     item.status=counts.latest>item.nonce?'序号已使用，请核对替换交易':'等待超过 30 秒，尚无回执';
                     save(item);
                 }
             }
-            const saved=read(ctx.key).sort((a,b)=>b.started-a.started)[0];
+            recheck=false;
+            checked=Date.now();
+            put('nonceChecked','上次核对 '+new Date(checked).toLocaleTimeString());
+            const saved=read(ctx.key).sort((a,b)=>b.started-a.started || Number(!!a.replaced)-Number(!!b.replaced))[0];
             const local=active?.key===ctx.key && !active.hash ? active:null;
             const record=local && local.started>(saved?.started||0)?local:saved;
             show({...record,key:ctx.key,...counts,started:record?.started||0,status:record?.status||'等待操作',stage:record?.stage??-1});
+            return true;
         } catch(error) { if(ticket===version) put('nonceAdvice','诊断暂不可用：'+error.message); }
     }
-    function elapsed(hash) {
-        const r=activeKey && read(activeKey).find(t=>t.hash===hash);
-        return r?.finished ? (r.finished-r.sent)/1000:null;
+    function elapsed(hash,chain,wallet) {
+        const r=get(prefix(chain,wallet)+hash);
+        return r?.finished && !r.replaced ? (r.finished-r.sent)/1000:null;
     }
     function synced(height) {
         if(active?.stage===5 && active.block<=height && !active.failed) {
             show({...active,stage:6,status:'已同步至区块 '+height});
         }
     }
+    function completed(r) { return !!get(storageKey(r))?.finished; }
     function waiting() { return !!activeKey && read(activeKey).some(r=>!r.finished); }
-    return {start,show,update,finish,sync,elapsed,synced,waiting};
+    function invalidate() {
+        ++version;
+        activeKey=active=null;
+        checked=0;
+        put('nonceChecked','尚未核对');
+        for (const field of ['nextNonce','walletNonce','pendingNonce','sentNonce','nonceGap']) put(field,'—');
+        for (const field of ['liveHash','liveFee','lifeTime','openTransactions']) put(field,'');
+        put('lifeText','等待重新核对');
+        put('nonceAdvice','等待重新核对');
+    }
+    return {start,show,update,finish,sync,elapsed,synced,waiting,invalidate,completed,due:()=>recheck || Date.now()-checked>=30000};
 })();
 
 // MetaMask 对 pending 的回答可能包含其本地记录。只有本机页面且两端最新区块
@@ -201,7 +272,7 @@ async function diagnoseNonce(rpc,account,log,tx) {
     return counts;
 }
 
-async function sendAndWait(contract, method, args, log) {
+async function sendAndWait(contract, method, args, log, guard) {
     const rpc = contract.provider;
     const account = await contract.signer.getAddress();
     const counts = await diagnoseNonce(rpc, account, log);
@@ -209,7 +280,7 @@ async function sendAndWait(contract, method, args, log) {
         throw Error('发送账户已切换，请重新核对');
     }
     const record = await monitor.start(contract, account, method, counts);
-    monitor.show(record);
+    if (guard && !await guard()) return null;
     monitor.update(record,1,'等待小狐狸签名');
     let tx;
     try {
@@ -218,12 +289,18 @@ async function sendAndWait(contract, method, args, log) {
         monitor.update(record,1,error.code===4001?'签名已取消':'发送失败',{failed:true});
         throw error;
     }
+    // 即使插件切换了活动账户，也按节点返回的实际发送者恢复这笔交易。
+    if (tx.from && tx.from.toLowerCase()!==account.toLowerCase()) {
+        record.key=record.key.slice(0,record.key.lastIndexOf(':')+1)+tx.from.toLowerCase();
+        log('警告','实际发送账户已变化，请核对 '+tx.from+' 的交易记录');
+    }
     monitor.update(record,3,'已广播，等待打包',{hash:tx.hash,nonce:tx.nonce,sent:Date.now()});
     log('已发送', `${tx.hash} · Nonce ${tx.nonce}，等待打包`);
 
     // 发出哈希只表示已广播。30 秒是提醒时间，不是失败判据。
     // 不取消原来的回执监听，不自动重发，避免同一笔提案被提交两次。
     const timer = setTimeout(async () => {
+        if (monitor.completed(record)) return;
         monitor.update(record,3,'等待超过 30 秒，请检查序号');
         log('等待中', `${tx.hash} 已等待 30 秒，尚未收到回执。请检查 MetaMask 活动或点击“运行诊断”，不要重复发送。`);
         try {
@@ -241,16 +318,16 @@ async function sendAndWait(contract, method, args, log) {
     } catch (error) {
         // ethers 在链上执行回滚时抛出带回执的异常，网络中断则无法断言交易失败。
         if (error.code === 'TRANSACTION_REPLACED' && !error.cancelled && error.receipt?.status === 1) {
-            monitor.update(record,5,'已替换',{finished:Date.now()});
-            monitor.finish({...record,hash:error.receipt.transactionHash},error.receipt);
+            monitor.update(record,5,'已替换',{finished:Date.now(),replaced:true});
+            monitor.finish({...record,hash:error.receipt.transactionHash,replaced:false},error.receipt);
             log('已上链', `加速后的交易已确认：${error.receipt.transactionHash}`);
             return error.receipt;
         }
-        if (error.receipt?.status === 0) {
+        if (error.receipt?.status === 0 && error.code !== 'TRANSACTION_REPLACED') {
             monitor.finish(record,error.receipt);
             log('执行失败', `交易已上链但执行回滚：${error.receipt.transactionHash}`);
         } else if (error.code === 'TRANSACTION_REPLACED') {
-            monitor.update(record,3,'已取消或替换',{failed:true,finished:Date.now()});
+            monitor.update(record,3,'已取消或替换',{failed:true,replaced:true,finished:Date.now()});
             log('已替换', `原交易已取消或替换，请核对 ${error.replacement?.hash || tx.hash}`);
         } else {
             monitor.update(record,3,'回执未知，刷新后继续核对');
@@ -260,4 +337,26 @@ async function sendAndWait(contract, method, args, log) {
     } finally {
         clearTimeout(timer);
     }
+}
+
+// 代币精度只对当前网络和合约有效。无法验证时不要猜测 18 位。
+// 列表使用 HTML 模板，因此只允许纯文本符号，防止链上内容被解释为标记。
+const assetMetadata = new Map();
+async function assetAmount(tx,token,rpc) {
+    if (tx.token===ethers.constants.AddressZero) return ethers.utils.formatEther(tx.value)+' ETH';
+    if (tx.token.toLowerCase()===token.address.toLowerCase()) return ethers.utils.formatEther(tx.value)+' MTK';
+    const raw=tx.value.toString()+' 最小单位';
+    try {
+        const key=(await rpc.getNetwork()).chainId+':'+tx.token.toLowerCase();
+        if (!assetMetadata.has(key)) {
+            const asset=new ethers.Contract(tx.token,['function decimals() view returns(uint8)','function symbol() view returns(string)'],rpc);
+            assetMetadata.set(key,Promise.all([asset.decimals(),asset.symbol()]).catch(error=>{
+                assetMetadata.delete(key);
+                throw error;
+            }));
+        }
+        const [decimals,symbol]=await assetMetadata.get(key);
+        if (!/^[a-zA-Z0-9._-]{1,24}$/.test(symbol)) return raw;
+        return ethers.utils.formatUnits(tx.value,decimals)+' '+symbol;
+    } catch { return raw; }
 }

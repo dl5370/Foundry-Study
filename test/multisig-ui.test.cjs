@@ -43,7 +43,7 @@ test('回看撤销、达到门槛、执行，再切回实时图', async () => {
         document:{createElement:element,createElementNS:element,getElementById:id=>nodes[id]??=element()},
         Option:function(){},ethers:{constants:{AddressZero:'zero'},utils:{getAddress:String,formatEther:String}}
     });
-    vm.runInContext(source('multisig-flow')+';globalThis.ui=flow;',env);
+    vm.runInContext(source('multisig-transactions')+source('multisig-flow')+';globalThis.ui=flow;',env);
     const events=['SubmitTransaction','ConfirmTransaction','RevokeConfirmation','ConfirmTransaction',
         'ConfirmTransaction','ExecuteTransaction'].map((event,i)=>({
         event,args:{txId:{eq:id=>id===0},owner:i===4?'Bob':'Alice'},blockNumber:19+i,transactionHash:'hash'+i,logIndex:1
@@ -117,7 +117,7 @@ test('增量查询仅拉取新区块，原链回退后从头重建',async()=>{
 test('重新加载后按发送账户恢复等待交易，只读回执，不重复发送',async()=>{
     const store=new Map(),states=[];
     const load=()=>{
-        const env=vm.createContext({localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
+        const env=vm.createContext({localStorage:{get length(){return store.size;},key:i=>[...store.keys()][i],removeItem:k=>store.delete(k),getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},
             flow:{request:(m,s)=>states.push(s)},ethers:{utils:{formatEther:String}}});
         return vm.runInContext(source('multisig-transactions')+';monitor',env);
     };
@@ -152,4 +152,135 @@ test('小狐狸 pending 与 Anvil 分开显示，区块不一致时拒绝合并�
     assert.equal(result.verified,true);
     hash='different';
     assert.equal((await env.nonceSnapshot(rpc,'Alice')).verified,false);
+});
+
+test('两个标签页分别写入，回放跨账户但不跨链，断线和回退后重新核验',async()=>{
+    const store=new Map();
+    const load=()=>vm.runInNewContext(source('multisig-transactions')+';monitor',{
+        ethers:{utils:{formatEther:String}},flow:{request(){}},
+        localStorage:{get length(){return store.size;},key:i=>[...store.keys()][i],
+            getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}
+    });
+    let offline=false, mined=true;
+    const contract={address:'wallet',provider:{getNetwork:async()=>({chainId:1}),getBalance:async()=>0,
+        getTransactionCount:async()=>2,getTransactionReceipt:async()=>{
+            if(offline) throw Error('offline');
+            return mined?{status:1,blockNumber:5,blockHash:'h5'}:null;
+        }}};
+    const first=load(),second=load();
+    await Promise.all([first,second].map(async(tab,i)=>{
+        const r=await tab.start(contract,'Alice','confirmTransaction',{});
+        tab.update(r,3,'等待',{hash:'tx'+i,sent:Date.now()-1000});
+    }));
+    assert.equal(store.size,2);
+    await first.sync(contract,'Alice',5);
+    await second.sync(contract,'Bob',5);
+    assert.equal(second.waiting(),false);
+    for(const hash of ['tx0','tx1']) assert.ok(second.elapsed(hash,1,'wallet')>=1);
+    assert.equal(second.elapsed('tx0',2,'wallet'),null);
+    assert.equal(second.elapsed('tx0',1,'other'),null);
+    offline=true;
+    assert.equal(await first.sync(contract,'Alice',4,true),undefined);
+    assert.ok(first.due());
+    offline=mined=false;
+    await first.sync(contract,'Alice',4);
+    assert.equal(first.elapsed('tx0',1,'wallet'),null);
+    assert.equal(first.waiting(),true);
+    mined=true;
+    await first.sync(contract,'Alice',5);
+    assert.equal(first.waiting(),false);
+    assert.equal(first.due(),false);
+});
+
+test('加速、取消、回执未知均不重复发送，只有加速成功返回新回执',async()=>{
+    for(const mode of ['accelerate','cancel','offline']){
+        let sends=0;
+        const env=vm.createContext({flow:{request(){}},setTimeout,clearTimeout});
+        vm.runInContext(source('multisig-transactions'),env);
+        const contract={address:'wallet',signer:{getAddress:async()=>'Alice'},
+            provider:{getNetwork:async()=>({chainId:1}),getTransactionCount:async()=>0},
+            async confirmTransaction(){
+                ++sends;
+                return {hash:'old',nonce:0,wait:async()=>{
+                    if(mode==='offline') throw Error('offline');
+                    throw {code:'TRANSACTION_REPLACED',cancelled:mode==='cancel',
+                        receipt:{status:1,transactionHash:'new',blockNumber:1}};
+                }};
+            }};
+        const receipt=await env.sendAndWait(contract,'confirmTransaction',[0],()=>{});
+        assert.equal(sends,1);
+        assert.equal(receipt?.transactionHash,mode==='accelerate'?'new':undefined);
+        assert.equal(vm.runInContext('monitor.waiting()',env),mode==='offline');
+    }
+});
+
+test('资产单位按链隔离，6 位小数、未知元数据与不安全符号均不误标 MTK',async()=>{
+    let chainId=1;
+    const env=vm.createContext({ethers:{constants:{AddressZero:'zero'},utils:{
+        formatEther:v=>String(v/1e18),formatUnits:(v,d)=>String(v/10**d)},
+        Contract:class {
+            constructor(address){this.address=address;}
+            decimals(){if(this.address==='unknown') throw Error('no metadata');return chainId===1?6:3;}
+            symbol(){return this.address==='bad'?'<b>':'USD';}
+        }}});
+    vm.runInContext(source('multisig-transactions'),env);
+    const amount=(token,value=1250000)=>env.assetAmount({token,value},{address:'mtk'},{getNetwork:async()=>({chainId})});
+    assert.equal(await amount('mtk',1e18),'1 MTK');
+    assert.equal(await amount('zero',1e18),'1 ETH');
+    assert.equal(await amount('usd'),'1.25 USD');
+    chainId=2;
+    assert.equal(await amount('usd'),'1250 USD');
+    for(const token of ['bad','unknown']) assert.equal(await amount(token),'1250000 最小单位');
+});
+
+test('模拟 100 和 1000 条提案，每页只读取十条',async t=>{
+    for(const count of [100,1000]){
+        const {proposalPage,proposalReader}=vm.runInNewContext(source('multisig-transactions')+';({proposalPage,proposalReader})');
+        const read=proposalReader();
+        let calls=0;
+        const wallet={async getTransaction(id){calls++;return {id,executed:false};}};
+        const before=process.memoryUsage().heapUsed, start=performance.now();
+        const page=n=>Promise.all(proposalPage(count,n).ids.map(id=>read(wallet,id,1)));
+        const rows=await page(0);
+        const ms=performance.now()-start, bytes=process.memoryUsage().heapUsed-before;
+        assert.equal(rows[0].id,count-1);
+        assert.equal(calls,10);
+        await page(1);
+        assert.equal(calls,20);
+        t.diagnostic(count+' 条，模拟首屏读取 '+ms.toFixed(3)+' ms，堆变化 '+bytes+' B，翻页新增 10 次读取');
+    }
+});
+
+test('小狐狸请求中和广播后切换账户，哈希只归属原发送者，旧回执不覆盖新界面',async()=>{
+    for(const phase of ['sign','broadcast']){
+        const shown=[];
+        const env=vm.createContext({flow:{request:(_,state)=>shown.push(state)},setTimeout,clearTimeout,
+            ethers:{utils:{formatEther:String}}});
+        const monitor=vm.runInContext(source('multisig-transactions')+';monitor',env);
+        let release, sent=0;
+        const pause=()=>new Promise(resolve=>{release=resolve;});
+        const contract={address:'wallet',signer:{getAddress:async()=>'Alice'},
+            provider:{getNetwork:async()=>({chainId:1}),getTransactionCount:async()=>0,
+                getTransactionReceipt:async()=>null,getBalance:async()=>0},
+            async confirmTransaction(){
+                sent++;
+                if(phase==='sign') await pause();
+                return {hash:'hash',from:'Alice',nonce:0,wait:async()=>{
+                    if(phase==='broadcast') await pause();
+                    return {transactionHash:'hash',blockNumber:1,status:1};
+                }};
+            }};
+        const task=env.sendAndWait(contract,'confirmTransaction',[0],()=>{});
+        await new Promise(resolve=>setImmediate(resolve));
+        monitor.invalidate();
+        await monitor.sync(contract,'Bob',0);
+        const count=shown.length;
+        release();
+        await task;
+        assert.equal(shown.length,count);
+        assert.equal(monitor.waiting(),false);
+        await monitor.sync(contract,'Alice',1);
+        assert.match(shown.at(-1),/已收到回执/);
+        assert.equal(sent,1);
+    }
 });

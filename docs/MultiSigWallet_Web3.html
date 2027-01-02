@@ -810,7 +810,7 @@
                     <div><b>MetaMask · 小狐狸</b><small>管理账户签名，向节点广播交易</small><span id="request" role="status">等待操作</span></div>
                     <div><b id="accountRole">当前账户 · EOA</b><small>发起调用，支付网络费</small><code id="activeAddress"></code></div>
                     <div><b>多签钱包 · MultiSigWallet</b><small>钱包地址即合约地址，记录提案与确认</small><code id="contractAddress"></code></div>
-                    <div><b>代币合约 · MockERC20</b><small>记录 MTK 余额，执行 transfer 记账</small><code id="assetAddress"></code></div>
+                    <div><b id="assetRole">代币合约 · MockERC20</b><small id="assetHint">记录 MTK 余额，执行 transfer 记账</small><code id="assetAddress"></code></div>
                 </div>
                 <div class="map">
                     <div><small>所有者 · 各自签名确认</small><div id="ownersMap"></div></div>
@@ -847,7 +847,7 @@
                     <div>钱包 pending<b id="walletNonce">—</b></div>
                     <div>本页最近发送<b id="sentNonce">—</b></div><div>序号缺口<b id="nonceGap">—</b></div>
                 </div>
-                <p id="nonceAdvice">连接后自动查询</p>
+                <small id="nonceChecked"></small><p id="nonceAdvice">连接后自动查询</p>
             </div>
             <button hidden id="historyNotice" onclick="flow.follow()">历史回看中 · 返回最新后操作</button>
             <div id="actionPanel">
@@ -902,14 +902,14 @@
                 <details><summary>按交易 ID 查询详情</summary>
                 <div class="input-group">
                     <label>交易 ID:</label>
-                    <input type="number" id="queryTxId" placeholder="0" value="0">
+                    <input type="number" id="queryTxId" oninput="clearQuery()" placeholder="0" value="0">
                 </div>
                 <button class="btn-primary" onclick="queryTransaction()">查询交易</button>
 
                 <div id="txDetails" class="transaction-details" style="display: none;">
                     <p><strong>交易详情:</strong></p>
                     <p><strong>接收地址:</strong> <span id="detailTo"></span></p>
-                    <p><strong>金额:</strong> <span id="detailValue"></span> MTK</p>
+                    <p><strong>金额:</strong> <span id="detailValue"></span></p>
                     <p><strong>确认数:</strong> <span id="detailConfirmations"></span></p>
                     <p><strong>已执行:</strong> <span id="detailExecuted"></span></p>
                     <p><strong>可执行:</strong> <span id="detailReady"></span></p>
@@ -923,7 +923,7 @@
                 <p>每位所有者各确认一次。达到门槛后，任意所有者可执行。</p>
 
                 <div class="input-group">
-                    <label>选择交易 ID:</label>
+                    <label>操作提案 ID（独立于图表，跟随最新不会改变此处）</label>
                     <input type="number" min="0" step="1" id="actionTxId" placeholder="0" value="0" oninput="loadTransactionDetails()" onchange="if(proposalId(this.value) < Number(lastWalletState?.state.txCount)) flow.follow(Number(this.value))">
                 </div>
 
@@ -1009,6 +1009,10 @@
                 <button class="modal-close" onclick="closeConfirmationModal()">&times;</button>
             </div>
             <div class="modal-body">
+                <div class="confirmation-detail-item">
+                    <span class="confirmation-label">网络 ID / 账户</span>
+                    <span class="confirmation-value" id="confirmContext"></span>
+                </div>
                 <div class="confirmation-detail-item">
                     <span class="confirmation-label">接收地址:</span>
                     <span class="confirmation-value" id="confirmRecipient">-</span>
@@ -1394,24 +1398,7 @@ D. 最后方案：
                     addLog('成功', `✅ 自动连接成功: ${currentAccount}`);
                     addLog('网络', `✅ ${network.name} (Chain ID: ${network.chainId})`);
 
-                    // Setup event listeners for account changes
-                    window.ethereum.on('accountsChanged', (accounts) => {
-                        if (accounts.length === 0) {
-                            addLog('断开', '账户已断开');
-                            location.reload();
-                        } else {
-                            currentAccount = accounts[0];
-                            document.getElementById('accountAddress').textContent = currentAccount;
-                            addLog('切换', `切换到账户: ${currentAccount}`);
-                            refreshBalances();
-                            refreshState();
-                        }
-                    });
-
-                    window.ethereum.on('chainChanged', () => {
-                        addLog('提示', '网络已改变，正在重新加载...');
-                        location.reload();
-                    });
+                    bindWalletEvents();
 
                     // Load balances
                     setTimeout(() => {
@@ -1552,26 +1539,7 @@ D. 最后方案：
                     loadContracts();
                 }, 1000);
 
-                // Listen for account changes
-                window.ethereum.on('accountsChanged', (accounts) => {
-                    if (accounts.length === 0) {
-                        addLog('断开', '账户已断开');
-                        location.reload();
-                    } else {
-                        currentAccount = accounts[0];
-                        document.getElementById('accountAddress').textContent = currentAccount;
-                        addLog('切换', `切换到账户: ${currentAccount}`);
-                        refreshBalances();
-                        refreshState();
-                    }
-                });
-
-                // Listen for chain changes
-                window.ethereum.on('chainChanged', () => {
-                    addLog('提示', '网络已改变，正在重新加载...');
-                    location.reload();
-                });
-
+                bindWalletEvents();
             } catch (error) {
                 console.error('Connection error:', error);
 
@@ -1676,6 +1644,7 @@ D. 最后方案：
 
                 // Load contracts
                 // 重载配置前解除旧合约监听，否则一次确认会重复触发日志和刷新。
+                invalidateContext();
                 walletContract?.removeAllListeners();
                 walletContract = new ethers.Contract(walletAddr, MULTISIG_ABI, signer);
                 tokenContract = new ethers.Contract(tokenAddr, ERC20_ABI, signer);
@@ -1817,8 +1786,10 @@ D. 最后方案：
                 const previous = lastWalletState;
                 const same = previous?.wallet === wallet && previous.account === account;
                 if (automatic && same && lastHead?.hash === head.hash && !lastRefreshError) {
-                    // 交易池变化不一定产生新区块。仅在有待处理哈希时核对序号和回执。
-                    if (monitor.waiting()) await monitor.sync(wallet,account,head.number);
+                    // 交易池变化不一定产生新区块。即使本页没有广播，也要低频核对其他标签页的活动。
+                    if ((monitor.waiting() || monitor.due()) && await monitor.sync(wallet,account,head.number)) {
+                        flow.refreshElapsed();
+                    }
                     return;
                 }
                 let reset = !previous || previous.wallet !== wallet || (lastHead && lastHead.hash !== head.hash &&
@@ -1827,11 +1798,21 @@ D. 最后方案：
                     const anchor=await wallet.provider.getBlock(lastHead.number);
                     reset=anchor?.hash!==lastHead.hash;
                 }
-                if (reset) { readProposal = proposalReader(); listPage = 0; }
+                if (reset) {
+                    if (previous) {
+                        // 回退后同一编号可能属于另一个提案，旧弹框和详情不能继续使用。
+                        ++contextVersion;
+                        closeConfirmationModal();
+                        clearQuery();
+                    }
+                    assetMetadata.clear();
+                    readProposal = proposalReader();
+                    listPage = 0;
+                }
                 const at = {blockTag:head.number};
-                const [owners, required, count, balance, personal] = await Promise.all([
+                const [owners, required, count, balance, personal, network] = await Promise.all([
                     wallet.getOwners(at), wallet.required(at), wallet.getTransactionCount(at),
-                    token.balanceOf(wallet.address,at), token.balanceOf(account,at)
+                    token.balanceOf(wallet.address,at), token.balanceOf(account,at), wallet.provider.getNetwork()
                 ]);
                 if (version !== refreshVersion || wallet !== walletContract || token !== tokenContract || account !== currentAccount) return;
                 cachedRequiredSignatures = required;
@@ -1854,27 +1835,29 @@ D. 最后方案：
                     }
                 }
                 document.getElementById('tokenBalance').textContent = state.userBalance;
-                lastWalletState = { wallet, account, state, owners, required, block:head.number };
+                lastWalletState = { chain:network.chainId, wallet, account, state, owners, required, block:head.number };
                 if (changes.length) addLog('刷新', changes.join('，'));
                 else if (!automatic || lastRefreshError || previous?.wallet !== wallet || previous.account !== account) {
                     addLog('刷新', '✅ 状态已更新');
                 }
                 lastRefreshError = null;
-                // 先确定选中提案，再让预览和图表使用相同的 ID。避免绘图结束后再异步查一遍。
-                const target = flow.activeId(Number(count));
-                const field = document.getElementById('actionTxId');
-                if (target !== null && document.activeElement !== field) field.value = String(target);
-                await Promise.all([
+                // 全景可以跟随最新，但其他人提交新案时不能替用户更改签名目标。
+                const [,,,diagnosed] = await Promise.all([
                     flow.refresh(wallet,token,account,Number(count),owners,required,head,reset),
                     refreshTransactionsList(Number(count),required,head.number),
                     loadTransactionDetails(),
-                    monitor.sync(wallet,account,head.number)
+                    monitor.sync(wallet,account,head.number,reset)
                 ]);
                 if (version === refreshVersion) {
                     lastHead = head;
-                    monitor.synced(head.number);
+                    if (diagnosed) {
+                        monitor.synced(head.number);
+                        flow.refreshElapsed();
+                    }
                 }
             } catch (error) {
+                if (version !== refreshVersion) return;
+                invalidateContext();
                 if (!automatic || lastRefreshError !== error.message) {
                     console.error('refreshState error:', error);
                     addLog('错误', `刷新状态失败: ${error.message}`);
@@ -1888,7 +1871,10 @@ D. 最后方案：
         let listVersion = 0;
         async function changePage(delta) {
             listPage += delta;
-            await refreshState();
+            const snapshot = lastWalletState;
+            if (!snapshot || snapshot.wallet !== walletContract) return refreshState();
+            // 翻页沿用概览的区块，避免重复拉取余额和预览。新区块到来时由统一刷新接管。
+            await refreshTransactionsList(Number(snapshot.state.txCount),snapshot.required,snapshot.block);
         }
         async function refreshTransactionsList(txCount, required, block) {
             const version = ++listVersion;
@@ -1902,13 +1888,13 @@ D. 最后方案：
             try {
                 const wallet = walletContract;
                 const rows = await Promise.all(page.ids.map(i=>readProposal(wallet,i,block)));
+                const amounts = await Promise.all(rows.map(tx=>assetAmount(tx,tokenContract,wallet.provider)));
                 if (version !== listVersion || wallet !== walletContract) return;
                 listDiv.innerHTML = rows.map((tx,index)=>{
                         const i = page.ids[index];
                         const votes = Number(tx.numConfirmations);
                         const isReady = !tx.executed && votes >= Number(required);
-                        const value = tx.token === tokenContract.address ? ethers.utils.formatEther(tx.value)+' MTK' :
-                            tx.token === ethers.constants.AddressZero ? ethers.utils.formatEther(tx.value)+' ETH' : tx.value.toString()+' 最小单位';
+                        const value = amounts[index];
                         const toAddress = tx.to.substring(0, 8) + '...' + tx.to.substring(tx.to.length - 6);
 
                         let statusClass = '';
@@ -1957,7 +1943,94 @@ D. 最后方案：
             flow.follow(id);
         }
 
-        let previewVersion = 0;
+        let previewVersion = 0, contextVersion = 0, previewTarget;
+        // 旧账户的交易可能长时间没有回执，不能阻止另一位所有者操作。
+        // 切回原账户时仍沿用原锁，避免重复签名。
+        const signing = new Set();
+        const signingKey = ctx => [ctx.chain,ctx.wallet.address,ctx.account].join(':').toLowerCase();
+        let boundWallet;
+        function invalidateContext() {
+            ++refreshVersion;
+            refreshing = false;
+            ++contextVersion;
+            ++previewVersion;
+            ++listVersion;
+            document.getElementById('transferAmountSelect').value = '';
+            previewTarget = lastWalletState = null;
+            monitor.invalidate();
+            flow.invalidate();
+            clearQuery();
+            closeConfirmationModal();
+            for (const id of ['ethBalance','tokenBalance']) document.getElementById(id).textContent = '—';
+            document.getElementById('txDetailsPreview').style.display = 'none';
+            document.getElementById('submitBtn').disabled = true;
+            disableActions('等待重新核对账户和链上状态');
+            if (signing.size) addLog('警告','环境已变化，请拒绝小狐狸中的旧请求。已广播交易请按原账户核对，勿重复发送。');
+        }
+        function bindWalletEvents() {
+            if (boundWallet === window.ethereum) return;
+            boundWallet = window.ethereum;
+            boundWallet.on('accountsChanged', accounts=>{
+                invalidateContext();
+                if (!accounts.length) return location.reload();
+                currentAccount = accounts[0];
+                document.getElementById('accountAddress').textContent = currentAccount;
+                refreshBalances();
+                refreshState();
+            });
+            boundWallet.on('chainChanged', ()=>{ invalidateContext(); location.reload(); });
+        }
+        function captureContext(target = null) {
+            const state = lastWalletState;
+            if (!state || state.wallet !== walletContract || state.account !== currentAccount)
+                throw Error('请刷新钱包状态后重新核对');
+            return {version:contextVersion, wallet:walletContract, token:tokenContract,
+                chain:state.chain, account:currentAccount, target};
+        }
+        function matches(ctx) {
+            return ctx && ctx.version === contextVersion && ctx.wallet === walletContract &&
+                ctx.token === tokenContract && ctx.account === currentAccount && ctx.chain === lastWalletState?.chain;
+        }
+        function checkContext(ctx) {
+            if (!matches(ctx) || document.getElementById('actionPanel').inert ||
+                (ctx.target && ctx.target.id !== proposalId(document.getElementById('actionTxId').value)))
+                throw Error('账户、网络、合约或提案已变化，请重新核对');
+        }
+        // 预览和签名之间可能经过多个区块，尤其是小狐狸弹窗打开期间。
+        // 固定 from，旧请求即使已广播也只记录原账户的哈希，不更新新账户的操作面板。
+        async function checkedSend(ctx, method, args) {
+            checkContext(ctx);
+            const key = signingKey(ctx);
+            if (signing.has(key)) { addLog('提示','上一笔操作仍在进行，请先核对交易进度'); return null; }
+            signing.add(key);
+            try {
+                const rpc = ctx.wallet.provider;
+                const pinned = ctx.wallet.connect(rpc.getSigner(ctx.account));
+                const guard = async () => {
+                    const target = ctx.target;
+                    if (target) {
+                        const tx = await pinned.getTransaction(target.id);
+                        if (['token','to','value','data','executed','numConfirmations'].some(k=>String(tx[k])!==String(target.tx[k])))
+                            throw Error('提案内容或确认状态已变化，请刷新后重新核对');
+                    } else if (args[2].gt(await ctx.token.balanceOf(pinned.address))) {
+                        throw Error('余额已变化，请重新核对');
+                    }
+                    const [network,from] = await Promise.all([rpc.getNetwork(),ctx.wallet.signer.getAddress()]);
+                    checkContext(ctx);
+                    if (network.chainId !== ctx.chain || from.toLowerCase() !== ctx.account.toLowerCase())
+                        throw Error('签名账户或网络已变化，请重新连接');
+                    // 新提案已在提交弹框完整展示，已有提案则在此确认具体操作。
+                    if (!target) return true;
+                    const label = {confirmTransaction:'确认',revokeConfirmation:'撤销确认',executeTransaction:'执行'}[method];
+                    const tx = target.tx;
+                    return window.confirm([label+'提案 #'+target.id,'网络 ID '+ctx.chain,'账户 '+ctx.account,
+                        '钱包 '+pinned.address,'资产 '+tx.token,'收款方 '+tx.to,'金额 '+target.amount,
+                        ...(tx.data !== '0x' ? ['调用数据 '+tx.data] : [])].join('\n'));
+                };
+                const receipt = await sendAndWait(pinned,method,args,addLog,guard);
+                return matches(ctx) ? receipt : null;
+            } finally { signing.delete(key); }
+        }
         function disableActions(reason) {
             for (const id of ['confirmBtn','revokeBtn','executeBtn']) {
                 const btn = document.getElementById(id);
@@ -1968,6 +2041,7 @@ D. 最后方案：
         }
         // 错误提示使用单独的容器。覆盖预览 innerHTML 会连同后续需要的字段一起删掉。
         async function loadTransactionDetails() {
+            previewTarget = null;
             const version = ++previewVersion;
             const el = id=>document.getElementById(id);
             const id = proposalId(el('actionTxId').value.trim());
@@ -1987,12 +2061,14 @@ D. 最后方案：
                     readProposal(info.wallet,id,info.block),
                     info.wallet.getConfirmations(id,{blockTag:info.block})
                 ]);
+                const amount = await assetAmount(tx,tokenContract,info.wallet.provider);
                 if (version !== previewVersion || info !== lastWalletState) return;
+                previewTarget = {id, tx, amount};
                 const voted = confirmed.some(a=>a.toLowerCase()===currentAccount.toLowerCase());
                 const required = Number(info.required);
                 const ready = confirmed.length >= required;
                 el('previewTo').textContent = tx.to;
-                el('previewValue').textContent = ethers.utils.formatEther(tx.value)+' '+(tx.token===tokenContract.address?'MTK':tx.token===ethers.constants.AddressZero?'ETH':'其他代币');
+                el('previewValue').textContent = amount;
                 el('previewConfirmations').textContent = confirmed.length;
                 el('previewRequired').textContent = required;
                 el('previewExecuted').textContent = tx.executed?'已执行':ready?'可执行':'待确认';
@@ -2000,7 +2076,7 @@ D. 最后方案：
                 el('confirmationProgress').textContent = confirmed.length+'/'+required;
                 preview.style.display = 'block';
                 if (tx.executed || !owner) return disableActions(tx.executed?'已执行，不能再操作':'仅所有者可以操作');
-                el('actionHint').textContent = (voted?'你已确认':'你尚未确认')+' · '+(ready?'已达到门槛':'还需 '+(required-confirmed.length)+' 票');
+                el('actionHint').textContent = '操作 #'+id+' · '+(voted?'你已确认':'你尚未确认')+' · '+(ready?'已达到门槛':'还需 '+(required-confirmed.length)+' 票');
                 for (const [key,reason] of Object.entries({
                     confirmBtn:voted?'不能重复确认':'', revokeBtn:voted?'':'你还没有确认',
                     executeBtn:ready?'':'未达到确认门槛'
@@ -2268,7 +2344,10 @@ D. 最后方案：
         }
 
         // 一级选择变化：更新金额列表
+        let amountVersion = 0;
         async function updateAmountList() {
+            const ticket = ++amountVersion, context = contextVersion;
+            const obsolete = ()=>ticket !== amountVersion || context !== contextVersion;
             const typeSelect = document.getElementById('amountTypeSelect');
             const amountSelect = document.getElementById('transferAmountSelect');
             const customWrapper = document.getElementById('amountCustomWrapper');
@@ -2299,6 +2378,7 @@ D. 最后方案：
                     }
 
                     const walletBalance = await tokenContract.balanceOf(walletContract.address);
+                    if (obsolete()) return;
                     const balanceFormatted = ethers.utils.formatEther(walletBalance);
 
                     if (walletBalance.isZero()) {
@@ -2322,6 +2402,7 @@ D. 最后方案：
 
                     addLog('系统', `✅ 已加载金额选项 (可用余额: ${balanceFormatted} MTK)`);
                 } catch (error) {
+                    if (obsolete()) return;
                     console.error('Error loading amount options:', error);
                     addLog('错误', `加载金额选项失败: ${error.message}`);
                     amountSelect.innerHTML = '<option value="">-- 加载失败 --</option>';
@@ -2394,6 +2475,7 @@ D. 最后方案：
                 addLog('调试', '✓ 地址格式验证通过');
 
                 // 验证金额
+                const ctx = captureContext();
                 const units = parseMtk(amount);
                 const walletBalance = await tokenContract.balanceOf(walletContract.address);
                 if (units.gt(walletBalance)) {
@@ -2402,6 +2484,7 @@ D. 最后方案：
 
                 // 所有验证通过，显示确认弹框
                 addLog('调试', '✓ 所有验证通过，显示交易确认弹框');
+                checkContext(ctx);
                 showConfirmationModal(recipient, amount, tokenContract.address, walletContract.address);
 
             } catch (error) {
@@ -2411,7 +2494,16 @@ D. 最后方案：
             }
         }
 
+        let queryVersion = 0;
+        function clearQuery() {
+            document.getElementById('txDetails').style.display = 'none';
+            for (const id of ['detailTo','detailValue','detailConfirmations','detailExecuted','detailReady'])
+                document.getElementById(id).textContent = '';
+            return ++queryVersion;
+        }
         async function queryTransaction() {
+            const ticket = clearQuery();
+            const wallet = walletContract;
             try {
                 if (!walletContract) {
                     alert('请先加载合约');
@@ -2435,7 +2527,9 @@ D. 最后方案：
                 }
 
                 // 检查交易是否存在
-                const txCount = await walletContract.getTransactionCount();
+                const blockTag = (await wallet.provider.getBlock('latest')).number;
+                const txCount = await wallet.getTransactionCount({blockTag});
+                if (ticket !== queryVersion) return;
                 if (txId >= txCount) {
                     alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
                     addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
@@ -2444,11 +2538,12 @@ D. 最后方案：
 
                 addLog('调试', `正在查询交易 #${txId}...`);
 
-                const tx = await walletContract.getTransaction(txId);
-                const isReady = await walletContract.isTransactionReady(txId);
+                const [tx,isReady] = await Promise.all([wallet.getTransaction(txId,{blockTag}),wallet.isTransactionReady(txId,{blockTag})]);
+                const amount = await assetAmount(tx,tokenContract,wallet.provider);
+                if (ticket !== queryVersion || wallet !== walletContract) return;
 
                 document.getElementById('detailTo').textContent = tx.to;
-                document.getElementById('detailValue').textContent = ethers.utils.formatEther(tx.value);
+                document.getElementById('detailValue').textContent = amount;
                 document.getElementById('detailConfirmations').textContent = tx.numConfirmations.toString();
                 document.getElementById('detailExecuted').textContent = tx.executed ? '✅ 是' : '❌ 否';
                 document.getElementById('detailReady').textContent = isReady ? '✅ 是' : '❌ 否';
@@ -2458,6 +2553,7 @@ D. 最后方案：
                 addLog('查询', `交易 #${txId} 详情已显示`);
 
             } catch (error) {
+                if (ticket !== queryVersion) return;
                 console.error(error);
                 addLog('错误', `查询失败: ${error.message}`);
                 alert('查询交易失败: ' + error.message);
@@ -2472,34 +2568,13 @@ D. 最后方案：
                     return;
                 }
 
-                const txIdStr = document.getElementById('actionTxId').value.trim();
-
-                // 验证 txId
-                if (!txIdStr || txIdStr === '') {
-                    alert('❌ 请输入交易 ID');
-                    addLog('错误', '交易 ID 为空');
-                    return;
-                }
-
-                const txId = proposalId(txIdStr);
-                if (isNaN(txId) || txId < 0) {
-                    alert('❌ 无效的交易 ID，请输入非负整数');
-                    addLog('错误', `无效的交易 ID: ${txIdStr}`);
-                    return;
-                }
-
-                // 检查交易是否存在
-                const txCount = await walletContract.getTransactionCount();
-                if (txId >= txCount) {
-                    alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
-                    addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
-                    return;
-                }
-
+                if (!previewTarget) throw Error('请先核对提案预览');
+                const ctx = captureContext(previewTarget);
+                checkContext(ctx);
+                const txId = ctx.target.id;
                 addLog('确认', `正在确认交易 #${txId}...`);
-                addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
-                if (!await sendAndWait(walletContract, 'confirmTransaction', [txId], addLog)) return;
+                if (!await checkedSend(ctx, 'confirmTransaction', [txId])) return;
                 addLog('成功', `✅ 交易 #${txId} 已确认！`);
 
                 await refreshState();
@@ -2550,34 +2625,13 @@ D. 最后方案：
                     return;
                 }
 
-                const txIdStr = document.getElementById('actionTxId').value.trim();
-
-                // 验证 txId
-                if (!txIdStr || txIdStr === '') {
-                    alert('❌ 请输入交易 ID');
-                    addLog('错误', '交易 ID 为空');
-                    return;
-                }
-
-                const txId = proposalId(txIdStr);
-                if (isNaN(txId) || txId < 0) {
-                    alert('❌ 无效的交易 ID，请输入非负整数');
-                    addLog('错误', `无效的交易 ID: ${txIdStr}`);
-                    return;
-                }
-
-                // 检查交易是否存在
-                const txCount = await walletContract.getTransactionCount();
-                if (txId >= txCount) {
-                    alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
-                    addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
-                    return;
-                }
-
+                if (!previewTarget) throw Error('请先核对提案预览');
+                const ctx = captureContext(previewTarget);
+                checkContext(ctx);
+                const txId = ctx.target.id;
                 addLog('撤销', `正在撤销交易 #${txId} 的确认...`);
-                addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
-                if (!await sendAndWait(walletContract, 'revokeConfirmation', [txId], addLog)) return;
+                if (!await checkedSend(ctx, 'revokeConfirmation', [txId])) return;
                 addLog('成功', `✅ 交易 #${txId} 的确认已撤销！`);
 
                 await refreshState();
@@ -2719,34 +2773,13 @@ D. 最后方案：
                     return;
                 }
 
-                const txIdStr = document.getElementById('actionTxId').value.trim();
-
-                // 验证 txId
-                if (!txIdStr || txIdStr === '') {
-                    alert('❌ 请输入交易 ID');
-                    addLog('错误', '交易 ID 为空');
-                    return;
-                }
-
-                const txId = proposalId(txIdStr);
-                if (isNaN(txId) || txId < 0) {
-                    alert('❌ 无效的交易 ID，请输入非负整数');
-                    addLog('错误', `无效的交易 ID: ${txIdStr}`);
-                    return;
-                }
-
-                // 检查交易是否存在
-                const txCount = await walletContract.getTransactionCount();
-                if (txId >= txCount) {
-                    alert(`❌ 交易不存在\n\n当前已有 ${txCount} 笔交易（ID: 0-${txCount-1}），请输入有效的交易 ID`);
-                    addLog('错误', `交易 ID ${txId} 超出范围（最大: ${txCount-1}）`);
-                    return;
-                }
-
+                if (!previewTarget) throw Error('请先核对提案预览');
+                const ctx = captureContext(previewTarget);
+                checkContext(ctx);
+                const txId = ctx.target.id;
                 addLog('执行', `正在执行交易 #${txId}...`);
-                addLog('调试', `✓ 交易 ID 验证通过: ${txId}`);
 
-                if (!await sendAndWait(walletContract, 'executeTransaction', [txId], addLog)) return;
+                if (!await checkedSend(ctx, 'executeTransaction', [txId])) return;
                 addLog('成功', `✅ 交易 #${txId} 已执行！`);
 
                 await refreshState();
@@ -2820,7 +2853,9 @@ D. 最后方案：
                 addLog('加载', '正在获取账户余额...');
 
                 // Get ETH balance
-                const ethBalanceWei = await provider.getBalance(currentAccount);
+                const version = contextVersion, account = currentAccount;
+                const ethBalanceWei = await provider.getBalance(account);
+                if (version !== contextVersion || account !== currentAccount) return;
                 const ethBalance = ethers.utils.formatEther(ethBalanceWei);
                 document.getElementById('ethBalance').textContent = parseFloat(ethBalance).toFixed(4);
 
@@ -2828,7 +2863,8 @@ D. 最后方案：
 
                 // Get token balance if contract is loaded
                 if (tokenContract) {
-                    const tokenBalanceWei = await tokenContract.balanceOf(currentAccount);
+                    const tokenBalanceWei = await tokenContract.balanceOf(account);
+                    if (version !== contextVersion || account !== currentAccount) return;
                     const tokenBalance = ethers.utils.formatUnits(tokenBalanceWei, 18);
                     document.getElementById('tokenBalance').textContent = tokenBalance;
 
@@ -2899,6 +2935,7 @@ D. 最后方案：
         // 显示交易确认弹框
         function showConfirmationModal(recipient, amount, tokenAddr, walletAddr) {
             pendingTransaction = {
+                ctx: captureContext(),
                 account: currentAccount,
                 recipient: recipient,
                 amount: amount,
@@ -2915,10 +2952,11 @@ D. 最后方案：
             });
 
             // 更新弹框内容
+            document.getElementById('confirmContext').textContent = pendingTransaction.ctx.chain+' / '+currentAccount;
             document.getElementById('confirmRecipient').textContent = recipient;
             document.getElementById('confirmAmount').textContent = `${amount} MTK`;
-            document.getElementById('confirmTokenAddress').textContent = tokenAddr.substring(0, 10) + '...' + tokenAddr.substring(tokenAddr.length - 8);
-            document.getElementById('confirmWalletAddress').textContent = walletAddr.substring(0, 10) + '...' + walletAddr.substring(walletAddr.length - 8);
+            document.getElementById('confirmTokenAddress').textContent = tokenAddr;
+            document.getElementById('confirmWalletAddress').textContent = walletAddr;
 
             // 显示模态框
             const modal = document.getElementById('confirmationModal');
@@ -2999,10 +3037,9 @@ D. 最后方案：
                     throw new Error(`无效的接收地址: ${txData.recipient}`);
                 }
 
-                if (pendingTransaction.account !== currentAccount || pendingTransaction.walletAddress !== walletContract.address ||
-                    txData.tokenAddress !== tokenContract.address) throw Error('账户或合约已切换，请重新核对提案');
+                const ctx = pendingTransaction.ctx;
+                checkContext(ctx);
                 const amountWei = parseMtk(txData.amount);
-                if (amountWei.gt(await tokenContract.balanceOf(walletContract.address))) throw Error('余额已变化，请重新核对');
                 closeConfirmationModal();
 
                 // 准备交易参数
@@ -3014,9 +3051,9 @@ D. 最后方案：
                 };
                 addLog('调试', `准备提交交易参数: ${JSON.stringify(txParams)}`);
 
-                const receipt = await sendAndWait(walletContract, 'submitTransaction', [
+                const receipt = await checkedSend(ctx, 'submitTransaction', [
                     txData.tokenAddress, txData.recipient, amountWei, "0x"
-                ], addLog);
+                ]);
                 if (!receipt) return;
 
                 addLog('成功', '✅ 交易已确认！');
@@ -3028,8 +3065,8 @@ D. 最后方案：
                     await refreshState();
                     return;
                 }
-                document.getElementById('actionTxId').value = txId;
-                await flow.follow(txId);
+                await refreshState();
+                if (!matches(ctx)) return;
 
                 addLog('成功', '交易完成！已更新钱包状态');
 
