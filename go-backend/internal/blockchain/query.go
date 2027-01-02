@@ -12,6 +12,7 @@ import (
 )
 
 type Snapshot struct {
+	Owner                *common.Address
 	ChainID, Height, Wei *big.Int
 	Hash                 common.Hash
 	Address              common.Address
@@ -25,6 +26,11 @@ type reader interface {
 }
 
 func Query(ctx context.Context, url, address string) (Snapshot, error) {
+	return FetchSnapshot(ctx, url, address, false)
+}
+
+// FetchSnapshot 可在同一个节点和区块上额外读取合约所有者。
+func FetchSnapshot(ctx context.Context, url, address string, withOwner bool) (Snapshot, error) {
 	if !strings.HasPrefix(address, "0x") || !common.IsHexAddress(address) {
 		return Snapshot{}, fmt.Errorf("地址必须为 0x 加 40 位十六进制字符")
 	}
@@ -33,7 +39,18 @@ func Query(ctx context.Context, url, address string) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("连接 RPC: %w", err)
 	}
 	defer client.Close()
-	return snapshot(ctx, client, common.HexToAddress(address))
+	// [MVP 2.1] 先确定查询的区块和余额。
+	result, err := snapshot(ctx, client, common.HexToAddress(address))
+	if err != nil || !withOwner {
+		return result, err
+	}
+	// [MVP 2.2] 仅在显式请求时读取合约所有者。
+	owner, err := fetchOwner(ctx, client, result.Address, result.Hash)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	result.Owner = &owner
+	return result, nil
 }
 
 func snapshot(ctx context.Context, c reader, addr common.Address) (Snapshot, error) {
@@ -51,5 +68,5 @@ func snapshot(ctx context.Context, c reader, addr common.Address) (Snapshot, err
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("查询区块 %s 的余额: %w", hash, err)
 	}
-	return Snapshot{id, header.Number, amount, hash, addr}, nil
+	return Snapshot{ChainID: id, Height: header.Number, Wei: amount, Hash: hash, Address: addr}, nil
 }

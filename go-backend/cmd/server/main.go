@@ -12,7 +12,8 @@ import (
 )
 
 func main() {
-	rpc := flag.String("rpc", "http://127.0.0.1:8545", "Anvil HTTP RPC 地址")
+	withOwner := flag.Bool("owner", false, "同时调用目标合约的 owner()")
+	rpcURL := flag.String("rpc", "http://127.0.0.1:8545", "Anvil HTTP RPC 地址")
 	address := flag.String("address", "", "必填：0x 开头的账户或合约地址")
 	flag.Parse()
 	log.SetFlags(0)
@@ -20,20 +21,24 @@ func main() {
 		flag.Usage()
 		log.Fatal("请使用 -address 指定查询地址")
 	}
-	if err := run(*rpc, *address); err != nil {
+	if err := runBalanceQuery(*rpcURL, *address, *withOwner); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(rpc, address string) error {
+func runBalanceQuery(rpcURL, address string, withOwner bool) error {
 	// 整次查询共用超时，节点不可用时及时退出。
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	s, err := blockchain.Query(ctx, rpc, address)
+	snapshot, err := blockchain.FetchSnapshot(ctx, rpcURL, address, withOwner)
 	if err != nil {
 		return err
 	}
+	// [MVP 2.3] 全部读取成功后输出。
 	fmt.Printf("链 ID: %s\n区块高度: %s\n区块哈希: %s\n地址: %s\n余额: %s ETH (%s Wei)\n",
-		s.ChainID, s.Height, s.Hash, s.Address, blockchain.ETH(s.Wei), s.Wei)
+		snapshot.ChainID, snapshot.Height, snapshot.Hash, snapshot.Address, blockchain.ETH(snapshot.Wei), snapshot.Wei)
+	if snapshot.Owner != nil {
+		fmt.Printf("owner(): %s\n", snapshot.Owner.Hex())
+	}
 	return nil
 }
