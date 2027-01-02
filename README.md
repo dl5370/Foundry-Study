@@ -2,6 +2,8 @@
 
 这是一个完整的 Foundry Web3 开发环境，用于智能合约的开发、测试和部署。
 
+开发前请先阅读[项目编码与协作规范](AGENTS.md)，其中包含变更说明模板、方法命名要求和 MVP 执行链路编号示例。
+
 ## 本地多签钱包
 
 [快速开始](QUICK_START.md) · [部署指南](DEPLOY_GUIDE.md) · [保存与恢复](PERSISTENT_DEPLOYMENT.md) · [命令速查](QUICK_REFERENCE.md) · [稳定性待办](TODO.md) · [MetaMask 排障](METAMASK_TROUBLESHOOTING.md)
